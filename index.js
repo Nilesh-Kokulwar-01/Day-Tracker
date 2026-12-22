@@ -1164,23 +1164,23 @@ function renderTodayTab() {
           <div class="h-full rounded-full ${m.isHoliday ? 'bg-amber-500' : 'bg-gradient-to-r from-emerald-500 to-teal-400'} transition-all duration-300" style="width:${m.isHoliday ? 0 : Math.min(100, m.score)}%"></div>
         </div>
         <div class="mt-3 flex items-center justify-between gap-2">
-          <button type="button" id="toggleHolidayBtn" class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold border transition-colors ${m.isHoliday ? 'bg-amber-500/20 border-amber-500/50 text-amber-300' : 'bg-slate-950/60 border-slate-700 text-slate-300 hover:border-slate-500'}">
-            <span>${m.isHoliday ? '🌴 Holiday Mode ON' : 'Mark as Holiday'}</span>
+          <button type="button" id="toggleHolidayBtn" class="inline-flex items-center justify-center text-center rounded-full px-3 py-1.5 text-[11px] leading-tight font-semibold border transition-colors ${m.isHoliday ? 'bg-amber-500/20 border-amber-500/50 text-amber-300' : 'bg-slate-950/60 border-slate-700 text-slate-300 hover:border-slate-500'}">
+            <span>${m.isHoliday ? '🌴 Holiday<br/>Mode ON' : 'Mark today<br/>as holiday'}</span>
           </button>
-          <span class="text-[11px] text-slate-500">Auto locks at 12:00 AM</span>
+          <span class="text-[11px] leading-tight text-right text-slate-500">Saved to calendar<br/>at midnight</span>
         </div>
       </div>
     </div>
   </section>
 
   <div class="space-y-1.5">
-    <div class="flex flex-wrap items-center gap-2">
+    <div class="flex flex-nowrap items-center gap-1.5">
       ${['all', 'remaining', 'done'].map(f => `
-        <button type="button" data-filter="${f}" class="filter-chip rounded-full px-3.5 py-1.5 text-xs font-semibold capitalize border transition-colors ${todayFilter === f ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-600'}">
+        <button type="button" data-filter="${f}" class="filter-chip rounded-full px-2.5 py-1.5 text-[11px] font-semibold capitalize whitespace-nowrap border transition-colors ${todayFilter === f ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-600'}">
           ${f === 'all' ? `All (${m.items.length})` : f === 'remaining' ? `Remaining (${m.items.length - m.doneCount})` : `Done (${m.doneCount})`}
         </button>
       `).join('')}
-      <button type="button" id="syncNowBtn" class="ml-auto inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-bold border transition-colors ${pendingFlag ? 'bg-amber-500/20 border-amber-500/50 text-amber-300' : 'bg-slate-900 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/10'}">
+      <button type="button" id="syncNowBtn" class="ml-auto shrink-0 inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-bold whitespace-nowrap border transition-colors ${pendingFlag ? 'bg-amber-500/20 border-amber-500/50 text-amber-300' : 'bg-slate-900 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/10'}">
         <span>↻ Sync Now</span>
       </button>
     </div>
@@ -1191,7 +1191,7 @@ function renderTodayTab() {
   `;
 
   if (m.isHoliday) {
-    html += `<div class="rounded-2xl bg-amber-500/10 border border-amber-500/30 px-4 py-3 text-xs text-amber-200"><strong>Holiday Mode is ON:</strong> Task checkboxes are locked.</div>`;
+    html += `<div class="rounded-2xl bg-amber-500/10 border border-amber-500/30 px-4 py-3 text-xs text-amber-200"><strong>Holiday Mode is ON:</strong> All tasks are locked.</div>`;
   }
 
   if (sortedGroups.length === 0) {
@@ -1290,10 +1290,10 @@ function renderCalendarTab() {
   }
 
   return `
-  <div class="grid grid-cols-3 gap-2">
-    <div class="rounded-2xl bg-slate-900 border border-slate-800 p-3 flex flex-col justify-between"><p class="text-[10px] font-medium text-slate-400 leading-tight">Current Streak <span class="whitespace-nowrap">(≥80%)</span></p><p class="text-xl font-extrabold text-amber-400 mt-1">${streak} <span class="text-[10px] font-semibold text-slate-400">days</span></p></div>
-    <div class="rounded-2xl bg-slate-900 border border-slate-800 p-3 flex flex-col justify-between"><p class="text-[10px] font-medium text-slate-400 leading-tight">${MONTH_NAMES[calMonth].slice(0, 3)} Holidays</p><p class="text-xl font-extrabold text-sky-400 mt-1">${monthHolidays} <span class="text-[10px] font-semibold text-slate-400">${monthHolidays === 1 ? 'day' : 'days'}</span></p></div>
-    <div class="rounded-2xl bg-slate-900 border border-slate-800 p-3 flex flex-col justify-between"><p class="text-[10px] font-medium text-slate-400 leading-tight">Locked Days</p><p class="text-xl font-extrabold text-emerald-400 mt-1">${totalLockedDays} <span class="text-[10px] font-semibold text-slate-400">${totalLockedDays === 1 ? 'day' : 'days'}</span></p></div>
+  <div class="grid grid-cols-[1.35fr_0.95fr_0.85fr] gap-2">
+    <div class="rounded-2xl bg-slate-900 border border-slate-800 px-2.5 py-3 flex flex-col justify-between"><p class="text-[10px] font-medium text-slate-400 leading-tight whitespace-nowrap">Current Streak (≥80%)</p><p class="text-xl font-extrabold text-amber-400 mt-1">${streak} <span class="text-[10px] font-semibold text-slate-400">days</span></p></div>
+    <div class="rounded-2xl bg-slate-900 border border-slate-800 px-2.5 py-3 flex flex-col justify-between"><p class="text-[10px] font-medium text-slate-400 leading-tight whitespace-nowrap">${MONTH_NAMES[calMonth].slice(0, 3)} Holidays</p><p class="text-xl font-extrabold text-sky-400 mt-1">${monthHolidays} <span class="text-[10px] font-semibold text-slate-400">${monthHolidays === 1 ? 'day' : 'days'}</span></p></div>
+    <div class="rounded-2xl bg-slate-900 border border-slate-800 px-2.5 py-3 flex flex-col justify-between"><p class="text-[10px] font-medium text-slate-400 leading-tight whitespace-nowrap">Locked Days</p><p class="text-xl font-extrabold text-emerald-400 mt-1">${totalLockedDays} <span class="text-[10px] font-semibold text-slate-400">${totalLockedDays === 1 ? 'day' : 'days'}</span></p></div>
   </div>
   <section class="rounded-3xl bg-slate-900/90 border border-slate-800 p-4">
     <div class="flex items-center justify-between mb-4">
@@ -1368,7 +1368,7 @@ function renderBackupTab() {
       <h2 class="text-base font-bold text-white">Cloud Account & Backup</h2>
       <p class="text-xs text-slate-400 mt-1">Signed in as <strong class="text-slate-200">${esc(currentAuthUser?.email || '')}</strong>.</p>
     </div>
-    <div class="rounded-2xl bg-amber-500/10 border border-amber-500/30 px-3.5 py-2.5 text-[11px] text-amber-200"><strong>⏰ Backup Reminder:</strong> Cloud keeps the latest ${MAX_CLOUD_HISTORY_DAYS} days of history. Export a backup regularly for long-term or entire history.</div>
+    <div class="rounded-2xl bg-amber-500/10 border border-amber-500/30 px-3.5 py-2.5 text-[11px] text-amber-200"><strong>⏰ Backup Reminder:</strong> Cloud stores only the latest ${MAX_CLOUD_HISTORY_DAYS} days of data. Please export backups regularly to keep your entire history safe.</div>
     <div class="grid grid-cols-2 gap-2.5">
       <button type="button" id="exportBtn" class="w-full rounded-xl bg-emerald-500 py-3 px-2 text-xs font-bold text-slate-950">Export Backup</button>
       <label class="flex items-center justify-center w-full rounded-xl bg-slate-800 border border-slate-700 py-3 px-2 text-xs font-bold text-slate-100 cursor-pointer">Import Backup<input id="importInput" type="file" accept=".json,application/json,text/plain,*/*" class="hidden" /></label>
@@ -1378,9 +1378,9 @@ function renderBackupTab() {
 
   <section class="rounded-3xl bg-slate-900/90 border border-slate-800 p-5 space-y-2.5 text-xs text-slate-300 leading-relaxed">
     <h3 class="text-sm font-bold text-white">How Backup & Install Works</h3>
-    <p><strong class="text-emerald-400">1. Export Backup:</strong> Saves your time slots, tasks, today's ratings, and locked calendar history as a <code>.json</code> file in your Downloads folder.</p>
+    <p><strong class="text-emerald-400">1. Export Backup:</strong> Saves your time slots, tasks, ratings, progress, and calendar history in your internal storage.</p>
     <p><strong class="text-emerald-400">2. Smart Import:</strong> If you already have active slots/tasks, importing adds <strong>only missing past Calendar history</strong>. If your app is <strong>completely empty</strong>, it restores everything from the backup.</p>
-    <p><strong class="text-emerald-400">3. Install on Home Screen:</strong> In Chrome, tap the <strong>three dots menu (⋮)</strong> and choose <strong>Install app</strong> or <strong>Add to Home screen</strong>.</p>
+    <p><strong class="text-emerald-400">3. Install on Home Screen:</strong> To add this application to your home screen, open Chrome, tap the <strong>three dots menu (⋮)</strong>, and choose <strong>Install</strong> or <strong>Create shortcut</strong>.</p>
   </section>
 
   <section class="rounded-3xl bg-gradient-to-br from-slate-900 to-slate-950 border border-slate-700/80 p-5 text-[11px] text-slate-400 leading-relaxed space-y-2 shadow-lg">
@@ -1727,7 +1727,7 @@ function openTaskFormModal(task = null) {
     <div><label class="block text-xs font-semibold text-slate-300 mb-1">Task Name *</label><input id="tfTitle" type="text" value="${esc(t.title)}" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white" /></div>
     <div class="grid grid-cols-2 gap-3">
       <div><label class="block text-xs font-semibold text-slate-300 mb-1">Points (Max 10) *</label><input id="tfPts" type="number" min="1" max="10" value="${initPts}" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white" /></div>
-      <div><label class="block text-xs font-semibold text-slate-300 mb-1">Schedule Rule *</label><select id="tfRec" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white"><option value="" disabled ${!recType ? 'selected' : ''}>Select schedule rule</option><option value="daily" ${recType === 'daily' ? 'selected' : ''}>Daily</option><option value="days" ${recType === 'days' ? 'selected' : ''}>Specific Days</option><option value="interval" ${recType === 'interval' ? 'selected' : ''}>Every N Days</option></select></div>
+      <div><label class="block text-xs font-semibold text-slate-300 mb-1">Schedule Rule *</label><select id="tfRec" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white"><option value="" disabled ${!recType ? 'selected' : ''}>Select rule</option><option value="daily" ${recType === 'daily' ? 'selected' : ''}>Daily</option><option value="days" ${recType === 'days' ? 'selected' : ''}>Specific Days</option><option value="interval" ${recType === 'interval' ? 'selected' : ''}>Every N Days</option></select></div>
     </div>
     <div id="tfDaysWrap" class="${recType === 'days' ? '' : 'hidden'}"><div class="grid grid-cols-7 gap-1">${DAY_NAMES.map((dn, idx) => `<label class="cursor-pointer"><input type="checkbox" name="tfDay" value="${idx}" class="sr-only peer" ${recDays.includes(idx) ? 'checked' : ''} /><div class="rounded-lg border border-slate-700 bg-slate-950 py-2 text-center text-[11px] font-bold text-slate-400 peer-checked:bg-emerald-500 peer-checked:border-emerald-400 peer-checked:text-slate-950">${dn}</div></label>`).join('')}</div></div>
     <div id="tfIntWrap" class="grid grid-cols-2 gap-3 ${recType === 'interval' ? '' : 'hidden'}"><div><label class="block text-xs text-slate-300 mb-1">Every (days)</label><input id="tfInt" type="number" min="2" max="30" value="${t.recurrence?.interval || 2}" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white" /></div><div><label class="block text-xs text-slate-300 mb-1">Start Date</label><input id="tfAnc" type="date" value="${t.recurrence?.anchor || toLocalDateStr()}" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white" /></div></div>
