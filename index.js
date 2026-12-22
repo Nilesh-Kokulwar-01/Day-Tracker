@@ -21,13 +21,18 @@ import {
 } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
 
 import {
-  ADMIN_EMAIL,
+  ADMIN_EMAILS,
   SYNC_DEBOUNCE_MS,
   LOGIN_UPDATE_INTERVAL_MS,
   MAX_CLOUD_HISTORY_DAYS,
   QUOTA_LIMIT_MESSAGE,
   firebaseConfig
 } from './config.js';
+
+function isAdminEmail(email) {
+  return Array.isArray(ADMIN_EMAILS) &&
+    ADMIN_EMAILS.includes(String(email || '').trim().toLowerCase());
+}
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -357,7 +362,7 @@ function isUserDeactivated(profile) {
 
 function getAccessBlockReason(profile) {
   if (!profile) return null;
-  if ((profile.email || '').toLowerCase() === ADMIN_EMAIL) return null;
+  if (isAdminEmail(profile.email)) return null;
   if (profile.status === 'pending') {
     return {
       title: 'Waiting for Admin Approval',
@@ -643,7 +648,7 @@ function startUserListeners(user) {
   state = loadCachedState(user.uid);
   lastSyncedAt = loadLastSyncedAt(user.uid);
   lockPastDays();
-  isAdminUser = (user.email || '').toLowerCase() === ADMIN_EMAIL;
+  isAdminUser = isAdminEmail(user.email);
 
   if (isQuotaBlocked(user.uid)) {
     setSyncBadge(false, 'Quota limit');
@@ -667,7 +672,7 @@ function startUserListeners(user) {
         });
         return;
       }
-      const initialStatus = (user.email || '').toLowerCase() === ADMIN_EMAIL ? 'approved' : 'pending';
+      const initialStatus = isAdminEmail(user.email) ? 'approved' : 'pending';
       try {
         await setDoc(userRef, {
           uid: user.uid,
@@ -687,7 +692,7 @@ function startUserListeners(user) {
     }
 
     currentProfile = { id: snap.id, ...snap.data() };
-    isAdminUser = (user.email || '').toLowerCase() === ADMIN_EMAIL;
+    isAdminUser = isAdminEmail(user.email);
 
     const block = getAccessBlockReason(currentProfile);
     if (block) {
@@ -1093,15 +1098,15 @@ function renderBackupTab() {
 }
 
 function formatUserStatusBadge(u) {
-  if ((u.email || '').toLowerCase() === ADMIN_EMAIL) return '<span class="rounded-full bg-emerald-500/20 text-emerald-300 px-2 py-0.5 text-[10px] font-bold">ADMIN</span>';
+  if (isAdminEmail(u.email)) return '<span class="rounded-full bg-emerald-500/20 text-emerald-300 px-2 py-0.5 text-[10px] font-bold">ADMIN</span>';
   if (u.status === 'pending') return '<span class="rounded-full bg-amber-500/20 text-amber-300 px-2 py-0.5 text-[10px] font-bold">PENDING</span>';
   if (isUserDeactivated(u)) return '<span class="rounded-full bg-rose-500/20 text-rose-300 px-2 py-0.5 text-[10px] font-bold">DEACTIVATED</span>';
   return '<span class="rounded-full bg-emerald-500/20 text-emerald-300 px-2 py-0.5 text-[10px] font-bold">ACTIVE</span>';
 }
 
 function renderAdminTab() {
-  const pending = adminUsers.filter(u => u.status === 'pending' && (u.email || '').toLowerCase() !== ADMIN_EMAIL);
-  const active = adminUsers.filter(u => (u.email || '').toLowerCase() === ADMIN_EMAIL || u.status === 'approved');
+  const pending = adminUsers.filter(u => u.status === 'pending' && !isAdminEmail(u.email));
+  const active = adminUsers.filter(u => isAdminEmail(u.email) || u.status === 'approved');
   const allAudit = adminUsers.slice().sort((a, b) => String(a.email || '').localeCompare(String(b.email || '')));
   const list = adminSubTab === 'pending' ? pending : adminSubTab === 'active' ? active : allAudit;
 
@@ -1122,7 +1127,7 @@ function renderAdminTab() {
   </section>
   <div class="space-y-2.5">
     ${list.map(u => {
-      const isSelf = (u.email || '').toLowerCase() === ADMIN_EMAIL;
+      const isSelf = isAdminEmail(u.email);
       const deactivated = isUserDeactivated(u);
       return `
       <div class="rounded-2xl bg-slate-900 border border-slate-800 p-4 space-y-3">
@@ -1629,7 +1634,7 @@ setTimeout(() => {
     if (cachedUid && cachedUid === auth.currentUser?.uid) {
       state = loadCachedState(cachedUid);
       lastSyncedAt = loadLastSyncedAt(cachedUid);
-      isAdminUser = (auth.currentUser?.email || '').toLowerCase() === ADMIN_EMAIL;
+      isAdminUser = isAdminEmail(auth.currentUser?.email);
       showAppShell();
     } else {
       setSyncBadge(false, 'Offline');
