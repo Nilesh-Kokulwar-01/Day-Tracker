@@ -12,9 +12,11 @@ import {
   persistentMultipleTabManager,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   setDoc,
   updateDoc,
+  deleteDoc,
   collection,
   onSnapshot,
   serverTimestamp
@@ -22,7 +24,6 @@ import {
 
 import {
   ADMIN_EMAIL,
-  SYNC_DEBOUNCE_MS,
   LOGIN_UPDATE_INTERVAL_MS,
   MAX_CLOUD_HISTORY_DAYS,
   QUOTA_LIMIT_MESSAGE,
@@ -60,6 +61,31 @@ const MOTIVATION_QUOTES = [
   'You promised yourself, and you delivered. Proud of you!'
 ];
 
+const SIGN_IN_GATE_CONFIG = {
+  title: 'Sign in to Day Schedule Tracker',
+  message: 'Sign in with your Google account to access your schedule.',
+  footerNote: 'Note: New users require admin approval before accessing the app.',
+  allowSignOut: false,
+  subtitle: 'Sign in required'
+};
+
+const PENDING_GATE_CONFIG = {
+  title: 'Waiting for Admin Approval',
+  message: 'Your request has been sent to admin. You can enter the app once admin approves you.',
+  footerNote: 'You can restart the application in a few minutes — no need to wait on this page.',
+  allowSignOut: false,
+  hideMeta: true,
+  subtitle: 'Pending approval'
+};
+
+const DEACTIVATED_GATE_CONFIG = {
+  title: 'Account Deactivated',
+  message: 'Admin have deactivated you, please contact with admin.',
+  footerNote: '',
+  allowSignOut: false,
+  subtitle: 'Sign in required'
+};
+
 const BRAND_SVG_MARK = `
   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" class="w-full h-full">
     <defs>
@@ -76,6 +102,24 @@ const BRAND_SVG_MARK = `
     <path d="M68 116l20 20 38-40" fill="none" stroke="#34d399" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
   </svg>
 `;
+
+function normalizeEmail(email) {
+  return String(email || '').trim().toLowerCase();
+}
+
+function isAdminEmail(email) {
+  const adminNorm = normalizeEmail(ADMIN_EMAIL);
+  return Boolean(adminNorm) && normalizeEmail(email) === adminNorm;
+}
+
+function getDocTimestampMs(u) {
+  const ts = u?.lastLoginAt || u?.createdAt || u?.deactivatedAt;
+  if (!ts) return 0;
+  if (typeof ts.toMillis === 'function') return ts.toMillis();
+  if (typeof ts.seconds === 'number') return ts.seconds * 1000;
+  const parsed = new Date(ts).getTime();
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
 
 function toLocalDateStr(dateObj = new Date()) {
   const y = dateObj.getFullYear();
@@ -256,10 +300,10 @@ let forcedDeactivatedNotice = false;
 let quotaBlockedDate = '';
 
 let listenerUid = null;
+let listenerSessionId = 0;
+let sessionHadProfile = false;
+let initialCloudPullDone = false;
 let unsubProfile = null;
-let unsubTracker = null;
-let suppressNextSnapshot = false;
-let saveDebounceTimer = null;
 
 let currentTab = 'today';
 let todayFilter = 'all';
@@ -287,7 +331,6 @@ function setQuotaBlocked(userId) {
   try { if (userId) localStorage.setItem(quotaKey(userId), today); }
   catch {}
   if (unsubProfile) { unsubProfile(); unsubProfile = null; }
-  if (unsubTracker) { unsubTracker(); unsubTracker = null; }
   setSyncBadge(false, 'Quota limit');
   if (currentTab === 'today') render();
 }
@@ -296,6 +339,11 @@ function clearQuotaBlocked(userId) {
   quotaBlockedDate = '';
   try { if (userId) localStorage.removeItem(quotaKey(userId)); }
   catch {}
+}
+
+function hasLocalCache(userId) {
+  try { return Boolean(userId && localStorage.getItem(cacheKey(userId)) !== null); }
+  catch { return false; }
 }
 
 function loadCachedState(userId) {
@@ -357,29 +405,20 @@ function isUserDeactivated(profile) {
 
 function getAccessBlockReason(profile) {
   if (!profile) return null;
-  if ((profile.email || '').toLowerCase() === ADMIN_EMAIL) return null;
-  if (profile.status === 'pending') {
-    return {
-      title: 'Waiting for Admin Approval',
-      message: 'Your request has been sent to admin. You can enter the app once admin approves you.',
-      allowSignOut: false,
-      hideMeta: true,
-      subtitle: 'Pending approval'
-    };
-  }
+  if (isAdminEmail(profile.email)) return null;
+  if (profile.status === 'pending') return PENDING_GATE_CONFIG;
   if (isUserDeactivated(profile)) {
     return {
-      title: 'Account Deactivated',
-      message: 'Admin have deactivated you, please contact with admin.',
+      ...DEACTIVATED_GATE_CONFIG,
       allowSignOut: true,
-      hideMeta: false,
-      subtitle: 'Sign in required'
+      hideMeta: false
     };
   }
   if (profile.status !== 'approved') {
     return {
       title: 'Access Restricted',
       message: 'Admin have deactivated you, please contact with admin.',
+      footerNote: '',
       allowSignOut: true,
       hideMeta: false,
       subtitle: 'Sign in required'
@@ -389,7 +428,9 @@ function getAccessBlockReason(profile) {
 }
 
 function showAuthGate(cfg) {
-  document.getElementById('authGate').classList.remove('hidden');
+  const gate = document.getElementById('authGate');
+  gate.classList.remove('hidden');
+  gate.classList.add('flex');
   document.getElementById('appContent').classList.add('hidden');
   document.getElementById('bottomNav').classList.add('hidden');
   document.getElementById('signOutBtn').classList.toggle('hidden', !cfg.allowSignOut);
@@ -407,12 +448,31 @@ function showAuthGate(cfg) {
     meta.classList.add('hidden');
   }
 
-  document.getElementById('googleSignInBtn').classList.toggle('hidden', Boolean(currentAuthUser));
-  document.getElementById('gateSignOutBtn').classList.toggle('hidden', Boolean(!currentAuthUser || cfg.hideMeta || !cfg.allowSignOut));
+  const actions = document.getElementById('gateActions');
+  const signInBtn = document.getElementById('googleSignInBtn');
+  const gateSignOutBtn = document.getElementById('gateSignOutBtn');
+  const hideButtons = Boolean(cfg.hideButtons);
+
+  signInBtn.classList.toggle('hidden', hideButtons || Boolean(currentAuthUser));
+  gateSignOutBtn.classList.toggle('hidden', hideButtons || Boolean(!currentAuthUser || cfg.hideMeta || !cfg.allowSignOut));
+  actions.classList.toggle('hidden', signInBtn.classList.contains('hidden') && gateSignOutBtn.classList.contains('hidden'));
+
+  const footerNote = document.getElementById('gateFooterNote');
+  if (cfg.footerNote) {
+    footerNote.textContent = cfg.footerNote;
+    footerNote.classList.remove('hidden');
+  } else {
+    footerNote.textContent = '';
+    footerNote.classList.add('hidden');
+  }
+
+  window.scrollTo({ top: 0 });
 }
 
 function showAppShell() {
-  document.getElementById('authGate').classList.add('hidden');
+  const gate = document.getElementById('authGate');
+  gate.classList.add('hidden');
+  gate.classList.remove('flex');
   document.getElementById('appContent').classList.remove('hidden');
   document.getElementById('bottomNav').classList.remove('hidden');
   document.getElementById('signOutBtn').classList.remove('hidden');
@@ -431,11 +491,11 @@ function showAppShell() {
 }
 
 function cleanupListeners() {
-  clearTimeout(saveDebounceTimer);
-  saveDebounceTimer = null;
+  listenerSessionId++;
   if (unsubProfile) { unsubProfile(); unsubProfile = null; }
-  if (unsubTracker) { unsubTracker(); unsubTracker = null; }
   listenerUid = null;
+  sessionHadProfile = false;
+  initialCloudPullDone = false;
 }
 
 function isTaskScheduled(task, dateStr, isHoliday) {
@@ -513,34 +573,14 @@ function lockPastDays() {
     }
   });
   if (state.lastOpenedDate !== today) { state.lastOpenedDate = today; changed = true; }
-  if (changed && currentAuthUser) saveCachedState(currentAuthUser.uid, state);
-}
-
-async function flushPendingSync(showSuccessToast = false) {
-  if (!currentAuthUser || !navigator.onLine || !hasPendingSync(currentAuthUser.uid)) return;
-  if (isQuotaBlocked(currentAuthUser.uid)) {
-    setSyncBadge(false, 'Quota limit');
-    return;
-  }
-  try {
-    suppressNextSnapshot = true;
-    await setDoc(doc(db, 'users', currentAuthUser.uid, 'data', 'tracker'), {
-      ...buildCloudPayload(state),
-      updatedAt: serverTimestamp()
-    }, { merge: true });
-    clearQuotaBlocked(currentAuthUser.uid);
-    setPendingSync(currentAuthUser.uid, false);
-    recordLastSync(currentAuthUser.uid);
-    setSyncBadge(true, 'Online');
-    if (currentTab === 'today' || currentTab === 'backup') render();
-    if (showSuccessToast) showToast('Uploaded to cloud (IST)');
-  } catch (err) {
-    suppressNextSnapshot = false;
-    if (err?.code === 'resource-exhausted') setQuotaBlocked(currentAuthUser.uid);
-    else setSyncBadge(false, 'Offline');
+  if (changed && currentAuthUser) {
+    saveCachedState(currentAuthUser.uid, state);
+    setPendingSync(currentAuthUser.uid, true);
   }
 }
 
+// Local-only save. Auto-sync has been completely removed.
+// Cloud upload happens ONLY when the user clicks "Sync Now" (mobile -> cloud).
 function saveState() {
   if (!currentAuthUser) return;
   const clean = sanitizeState(state);
@@ -548,24 +588,23 @@ function saveState() {
   saveCachedState(currentAuthUser.uid, clean);
   setPendingSync(currentAuthUser.uid, true);
 
-  if (!navigator.onLine || isQuotaBlocked(currentAuthUser.uid)) {
-    setSyncBadge(false, isQuotaBlocked(currentAuthUser.uid) ? 'Quota limit' : 'Offline');
-    return;
+  if (isQuotaBlocked(currentAuthUser.uid)) {
+    setSyncBadge(false, 'Quota limit');
+  } else if (!navigator.onLine) {
+    setSyncBadge(false, 'Offline');
+  } else {
+    setSyncBadge(true, 'Online');
   }
-
-  clearTimeout(saveDebounceTimer);
-  saveDebounceTimer = setTimeout(() => {
-    flushPendingSync(false);
-  }, SYNC_DEBOUNCE_MS);
 }
 
+// One-way upload ONLY: pushes current device (mobile) data to Firestore.
+// Does NOT use { merge: true } so unchecked task ratings & deleted items
+// are properly removed in Firestore and never reappear.
 async function manualSyncNow() {
   if (!currentAuthUser) {
     showToast('Not signed in');
     return;
   }
-  clearTimeout(saveDebounceTimer);
-  saveDebounceTimer = null;
 
   if (!navigator.onLine) {
     setSyncBadge(false, 'Offline');
@@ -586,11 +625,9 @@ async function manualSyncNow() {
     state = clean;
     saveCachedState(currentAuthUser.uid, clean);
 
-    suppressNextSnapshot = true;
     await setDoc(
       doc(db, 'users', currentAuthUser.uid, 'data', 'tracker'),
-      { ...buildCloudPayload(clean), updatedAt: serverTimestamp() },
-      { merge: true }
+      { ...buildCloudPayload(clean), updatedAt: serverTimestamp() }
     );
     clearQuotaBlocked(currentAuthUser.uid);
     setPendingSync(currentAuthUser.uid, false);
@@ -599,7 +636,6 @@ async function manualSyncNow() {
     if (currentTab === 'today' || currentTab === 'backup') render();
     showToast('Uploaded to cloud (IST)');
   } catch (err) {
-    suppressNextSnapshot = false;
     const code = err?.code || 'unknown';
     if (code === 'resource-exhausted') {
       setQuotaBlocked(currentAuthUser.uid);
@@ -611,6 +647,32 @@ async function manualSyncNow() {
       setSyncBadge(false, 'Offline');
       showToast(`Upload failed (${code})`);
     }
+  }
+}
+
+// Runs once ONLY on a brand-new device/browser with no local cache yet.
+// Never overwrites existing local mobile data.
+async function pullCloudOnceIfNoLocalCache(user, mySessionId) {
+  if (initialCloudPullDone || hasLocalCache(user.uid) || hasPendingSync(user.uid)) {
+    initialCloudPullDone = true;
+    return;
+  }
+  initialCloudPullDone = true;
+  if (!navigator.onLine || isQuotaBlocked(user.uid)) return;
+  try {
+    const trackerRef = doc(db, 'users', user.uid, 'data', 'tracker');
+    const tSnap = await getDocFromServer(trackerRef);
+    if (mySessionId !== listenerSessionId || currentAuthUser?.uid !== user.uid) return;
+    if (tSnap.exists() && !hasPendingSync(user.uid) && !hasLocalCache(user.uid)) {
+      const serverUpdated = tSnap.data()?.updatedAt?.toDate ? tSnap.data().updatedAt.toDate() : new Date();
+      state = sanitizeState(tSnap.data());
+      saveCachedState(user.uid, state);
+      lockPastDays();
+      recordLastSync(user.uid, serverUpdated);
+      if (document.getElementById('modalOverlay').classList.contains('hidden')) render();
+    }
+  } catch (err) {
+    if (err?.code === 'resource-exhausted') setQuotaBlocked(user.uid);
   }
 }
 
@@ -628,125 +690,268 @@ async function fetchAdminUsers(showToastMsg = false) {
     adminUsers = qSnap.docs.map(d => ({ id: d.id, ...d.data() }));
     adminLoadedOnce = true;
     if (currentTab === 'admin') render();
-    if (showToastMsg) showToast(`Loaded ${adminUsers.length} user(s)`);
+    if (showToastMsg) {
+      const lists = getAdminTabLists(adminUsers);
+      showToast(`Loaded ${lists.pending.length} pending, ${lists.allUsers.length} user(s)`);
+    }
   } catch (err) {
     if (err?.code === 'resource-exhausted') setQuotaBlocked(currentAuthUser?.uid);
     if (showToastMsg) showToast(err?.code === 'resource-exhausted' ? QUOTA_LIMIT_MESSAGE : 'Could not load users');
   }
 }
 
-function startUserListeners(user) {
+function getAdminTabLists(rawUsers) {
+  const byEmail = new Map();
+  (rawUsers || []).forEach(u => {
+    const key = normalizeEmail(u.email) || `uid:${u.id}`;
+    if (!byEmail.has(key)) byEmail.set(key, []);
+    byEmail.get(key).push(u);
+  });
+
+  const pending = [];
+  const allUsers = [];
+  const duplicateDocs = [];
+
+  byEmail.forEach((docs) => {
+    const sorted = docs.slice().sort((a, b) => getDocTimestampMs(b) - getDocTimestampMs(a));
+    const adminDoc = sorted.find(d => isAdminEmail(d.email));
+    if (adminDoc) {
+      allUsers.push(adminDoc);
+      sorted.forEach(d => { if (d.id !== adminDoc.id) duplicateDocs.push(d); });
+      return;
+    }
+
+    const approvedDoc = sorted.find(d => d.status === 'approved');
+    if (approvedDoc) {
+      allUsers.push(approvedDoc);
+      sorted.forEach(d => { if (d.id !== approvedDoc.id) duplicateDocs.push(d); });
+      return;
+    }
+
+    const deactivatedDoc = sorted.find(d => isUserDeactivated(d));
+    if (deactivatedDoc) {
+      allUsers.push(deactivatedDoc);
+      sorted.forEach(d => { if (d.id !== deactivatedDoc.id) duplicateDocs.push(d); });
+      return;
+    }
+
+    const pendingDocs = sorted.filter(d => d.status === 'pending');
+    if (pendingDocs.length > 0) {
+      pending.push(pendingDocs[0]);
+      pendingDocs.slice(1).forEach(d => duplicateDocs.push(d));
+    }
+  });
+
+  pending.sort((a, b) => getDocTimestampMs(b) - getDocTimestampMs(a));
+  allUsers.sort((a, b) => {
+    const rank = (u) => {
+      if (isAdminEmail(u.email)) return 0;
+      if (u.status === 'approved') return 1;
+      return 2;
+    };
+    const rDiff = rank(a) - rank(b);
+    if (rDiff !== 0) return rDiff;
+    return normalizeEmail(a.email).localeCompare(normalizeEmail(b.email));
+  });
+
+  return { pending, allUsers, duplicateDocs };
+}
+
+async function handleVerifiedProfile(user, profileData, mySessionId) {
+  if (mySessionId !== listenerSessionId || currentAuthUser?.uid !== user.uid) return;
+  sessionHadProfile = true;
+  currentProfile = profileData;
+  isAdminUser = isAdminEmail(user.email);
+
+  const block = getAccessBlockReason(currentProfile);
+  if (block) {
+    setSyncBadge(false, currentProfile.status === 'pending' ? 'Pending' : 'Locked');
+    if (isUserDeactivated(currentProfile)) {
+      forcedDeactivatedNotice = true;
+      cleanupListeners();
+      currentProfile = null;
+      await signOut(auth).catch(() => {});
+      showAuthGate(DEACTIVATED_GATE_CONFIG);
+      return;
+    }
+    showAuthGate(block);
+    return;
+  }
+
+  // User is Approved or Admin
+  forcedDeactivatedNotice = false;
+  if (navigator.onLine && shouldPingLogin(user.uid)) {
+    markLoginPinged(user.uid);
+    updateDoc(doc(db, 'users', user.uid), {
+      lastLoginAt: serverTimestamp(),
+      name: user.displayName || currentProfile.name || 'User',
+      photoURL: user.photoURL || currentProfile.photoURL || ''
+    }).catch(() => {});
+  }
+
+  setSyncBadge(navigator.onLine, isQuotaBlocked(user.uid) ? 'Quota limit' : (navigator.onLine ? 'Online' : 'Offline'));
+  showAppShell();
+  pullCloudOnceIfNoLocalCache(user, mySessionId);
+}
+
+async function createInitialUserProfile(user, mySessionId) {
+  if (!navigator.onLine) {
+    showAuthGate({
+      title: 'Offline — First Login Needs Internet',
+      message: 'Connect once to register for Admin approval.',
+      footerNote: '',
+      allowSignOut: true,
+      subtitle: 'Offline'
+    });
+    return;
+  }
+  const initialStatus = isAdminEmail(user.email) ? 'approved' : 'pending';
+  const payload = {
+    uid: user.uid,
+    name: user.displayName || 'User',
+    email: normalizeEmail(user.email),
+    photoURL: user.photoURL || '',
+    status: initialStatus,
+    disabledUntil: null,
+    createdAt: serverTimestamp(),
+    lastLoginAt: serverTimestamp()
+  };
+  try {
+    await setDoc(doc(db, 'users', user.uid), payload);
+    if (mySessionId !== listenerSessionId || currentAuthUser?.uid !== user.uid) return;
+    markLoginPinged(user.uid);
+    sessionHadProfile = true;
+    await handleVerifiedProfile(user, { id: user.uid, ...payload }, mySessionId);
+  } catch (err) {
+    if (err?.code === 'resource-exhausted') setQuotaBlocked(user.uid);
+  }
+}
+
+async function startUserListeners(user) {
   if (listenerUid === user.uid && unsubProfile) return;
   cleanupListeners();
   listenerUid = user.uid;
+  const mySessionId = listenerSessionId;
 
+  const hadLocalOnStart = hasLocalCache(user.uid);
   state = loadCachedState(user.uid);
   lastSyncedAt = loadLastSyncedAt(user.uid);
-  lockPastDays();
-  isAdminUser = (user.email || '').toLowerCase() === ADMIN_EMAIL;
+  if (hadLocalOnStart) lockPastDays();
+  isAdminUser = isAdminEmail(user.email);
 
   if (isQuotaBlocked(user.uid)) {
     setSyncBadge(false, 'Quota limit');
-    if (isAdminUser || localStorage.getItem(cacheKey(user.uid))) {
+    if (isAdminUser || hasLocalCache(user.uid)) {
       currentProfile = currentProfile || { email: user.email, status: isAdminUser ? 'approved' : 'pending' };
-      if (isAdminUser) showAppShell();
+      showAppShell();
+    } else {
+      showAuthGate({
+        title: 'Daily Data Limit Exceeded',
+        message: QUOTA_LIMIT_MESSAGE,
+        footerNote: '',
+        allowSignOut: true,
+        subtitle: 'Quota limit'
+      });
     }
     return;
   }
 
   const userRef = doc(db, 'users', user.uid);
 
-  unsubProfile = onSnapshot(userRef, { includeMetadataChanges: true }, async (snap) => {
-    if (!snap.exists()) {
-      if (!navigator.onLine) {
+  // Step 1: Always verify status directly from the Firestore SERVER when online.
+  // This prevents stale IndexedDB cache (status: "deactivated") from blocking a reactivated user.
+  if (navigator.onLine) {
+    showAuthGate({
+      title: 'Checking account...',
+      message: 'Verifying your account status. Please wait a moment.',
+      footerNote: '',
+      allowSignOut: false,
+      hideMeta: true,
+      hideButtons: true,
+      subtitle: 'Verifying...'
+    });
+    try {
+      const serverSnap = await getDocFromServer(userRef);
+      if (mySessionId !== listenerSessionId || currentAuthUser?.uid !== user.uid) return;
+      if (!serverSnap.exists()) {
+        await createInitialUserProfile(user, mySessionId);
+      } else {
+        await handleVerifiedProfile(user, { id: serverSnap.id, ...serverSnap.data() }, mySessionId);
+      }
+    } catch (err) {
+      if (mySessionId !== listenerSessionId || currentAuthUser?.uid !== user.uid) return;
+      if (err?.code === 'resource-exhausted') {
+        setQuotaBlocked(user.uid);
+        if (isAdminUser || hasLocalCache(user.uid)) {
+          currentProfile = { email: user.email, status: isAdminUser ? 'approved' : 'pending' };
+          showAppShell();
+        }
+        return;
+      }
+      // If server fetch briefly failed, let onSnapshot resolve with server data below (ignoring stale cache kicks).
+      setSyncBadge(false, 'Offline');
+    }
+  } else {
+    // Offline launch: read cached profile so approved users can keep tracking offline
+    try {
+      const cachedSnap = await getDoc(userRef);
+      if (mySessionId !== listenerSessionId || currentAuthUser?.uid !== user.uid) return;
+      if (cachedSnap.exists()) {
+        await handleVerifiedProfile(user, { id: cachedSnap.id, ...cachedSnap.data() }, mySessionId);
+      } else {
         showAuthGate({
           title: 'Offline — First Login Needs Internet',
           message: 'Connect once to register for Admin approval.',
+          footerNote: '',
           allowSignOut: true,
           subtitle: 'Offline'
         });
-        return;
       }
-      const initialStatus = (user.email || '').toLowerCase() === ADMIN_EMAIL ? 'approved' : 'pending';
-      try {
-        await setDoc(userRef, {
-          uid: user.uid,
-          name: user.displayName || 'User',
-          email: (user.email || '').toLowerCase(),
-          photoURL: user.photoURL || '',
-          status: initialStatus,
-          disabledUntil: null,
-          createdAt: serverTimestamp(),
-          lastLoginAt: serverTimestamp()
-        });
-        markLoginPinged(user.uid);
-      } catch (err) {
-        if (err?.code === 'resource-exhausted') setQuotaBlocked(user.uid);
-      }
-      return;
-    }
-
-    currentProfile = { id: snap.id, ...snap.data() };
-    isAdminUser = (user.email || '').toLowerCase() === ADMIN_EMAIL;
-
-    const block = getAccessBlockReason(currentProfile);
-    if (block) {
-      if (unsubTracker) { unsubTracker(); unsubTracker = null; }
-      setSyncBadge(false, currentProfile.status === 'pending' ? 'Pending' : 'Locked');
-      if (isUserDeactivated(currentProfile)) {
-        forcedDeactivatedNotice = true;
-        cleanupListeners();
-        await signOut(auth).catch(() => {});
-        showAuthGate({
-          title: 'Account Deactivated',
-          message: 'Admin have deactivated you, please contact with admin.',
-          allowSignOut: false
-        });
-        return;
-      }
-      showAuthGate(block);
-      return;
-    }
-
-    if (navigator.onLine && !snap.metadata.fromCache && shouldPingLogin(user.uid)) {
-      markLoginPinged(user.uid);
-      updateDoc(userRef, {
-        lastLoginAt: serverTimestamp(),
-        name: user.displayName || currentProfile.name || 'User',
-        photoURL: user.photoURL || currentProfile.photoURL || ''
-      }).catch(() => {});
-    }
-
-    showAppShell();
-
-    if (!unsubTracker) {
-      const trackerRef = doc(db, 'users', user.uid, 'data', 'tracker');
-      unsubTracker = onSnapshot(trackerRef, { includeMetadataChanges: true }, async (tSnap) => {
-        const fromServer = navigator.onLine && !tSnap.metadata.fromCache;
-        setSyncBadge(fromServer, fromServer ? 'Online' : 'Offline');
-
-        if (suppressNextSnapshot) { suppressNextSnapshot = false; return; }
-        if (tSnap.exists()) {
-          if (fromServer) {
-            const serverUpdated = tSnap.data()?.updatedAt?.toDate ? tSnap.data().updatedAt.toDate() : new Date();
-            recordLastSync(user.uid, serverUpdated);
-          }
-          if (!hasPendingSync(user.uid)) {
-            state = sanitizeState(tSnap.data());
-            saveCachedState(user.uid, state);
-            lockPastDays();
-            if (document.getElementById('modalOverlay').classList.contains('hidden')) render();
-          } else if (fromServer) {
-            flushPendingSync(false);
-          }
-        }
-      }, (err) => {
-        if (err?.code === 'resource-exhausted') setQuotaBlocked(user.uid);
-        else setSyncBadge(false, 'Offline');
+    } catch {
+      if (isAdminUser || hasLocalCache(user.uid)) {
+        currentProfile = { email: user.email, status: 'approved' };
         showAppShell();
-      });
+      } else {
+        showAuthGate({
+          title: 'Offline',
+          message: 'Connect to the internet to verify your account.',
+          footerNote: '',
+          allowSignOut: true,
+          subtitle: 'Offline'
+        });
+      }
     }
+  }
+
+  if (mySessionId !== listenerSessionId || currentAuthUser?.uid !== user.uid) return;
+
+  // Step 2: Live listener ONLY on /users/{uid} (for instant deactivation / approval / silent reject).
+  // Stale cache snapshots are strictly ignored while online so reactivated users never get kicked out.
+  unsubProfile = onSnapshot(userRef, { includeMetadataChanges: true }, async (snap) => {
+    if (mySessionId !== listenerSessionId || currentAuthUser?.uid !== user.uid) return;
+
+    // Never trust stale local cache for deactivation or deletion when online.
+    if (snap.metadata.fromCache && navigator.onLine) return;
+
+    if (!snap.exists()) {
+      if (sessionHadProfile) {
+        // Admin rejected (deleted) the pending request while this screen was open:
+        // silently sign out back to the normal Sign-In screen (no rejection message).
+        // Next time the user clicks Continue with Google, a fresh request is created.
+        forcedDeactivatedNotice = false;
+        cleanupListeners();
+        currentProfile = null;
+        await signOut(auth).catch(() => {});
+        showAuthGate(SIGN_IN_GATE_CONFIG);
+      } else if (navigator.onLine) {
+        await createInitialUserProfile(user, mySessionId);
+      }
+      return;
+    }
+
+    await handleVerifiedProfile(user, { id: snap.id, ...snap.data() }, mySessionId);
   }, (err) => {
+    if (mySessionId !== listenerSessionId) return;
     if (err?.code === 'resource-exhausted') setQuotaBlocked(user.uid);
     else setSyncBadge(false, 'Offline');
     if (isAdminUser) showAppShell();
@@ -890,7 +1095,7 @@ function renderTodayTab() {
       </button>
     </div>
     <p class="text-[11px] text-slate-400 px-1">
-      Last cloud sync (IST): <strong class="${pendingFlag ? 'text-amber-300' : 'text-emerald-300'}">${esc(syncDisplay)}</strong>${pendingFlag ? ' · Unsynced changes waiting' : ''}
+      Last cloud sync (IST): <strong class="${pendingFlag ? 'text-amber-300' : 'text-emerald-300'}">${esc(syncDisplay)}</strong>${pendingFlag ? ' · <span class="text-amber-300 font-semibold">Unsynced changes waiting — tap Sync Now</span>' : ''}
     </p>
   </div>
   `;
@@ -1019,7 +1224,7 @@ function renderTasksTab() {
   const sortedSlots = state.timeSlots.slice().sort((a, b) => (a.order || 99) - (b.order || 99));
   return `
   <div class="space-y-3">
-    <div><h2 class="text-base font-bold text-white">Manage Time Slots & Tasks</h2><p class="text-xs text-slate-400">Saved locally instantly · Syncs in 5s or via Sync Now</p></div>
+    <div><h2 class="text-base font-bold text-white">Manage Time Slots & Tasks</h2><p class="text-xs text-slate-400">Saved locally instantly · Tap Sync Now to upload to cloud</p></div>
     <div class="grid grid-cols-2 gap-2.5">
       <button type="button" id="addTimeSlotBtn" class="rounded-xl bg-slate-800 border border-slate-700 px-3 py-3 text-xs font-bold text-slate-100">+ Add Time Slot</button>
       <button type="button" id="addTaskBtn" class="rounded-xl bg-emerald-500 px-3 py-3 text-xs font-bold text-slate-950">+ Add Task</button>
@@ -1093,17 +1298,16 @@ function renderBackupTab() {
 }
 
 function formatUserStatusBadge(u) {
-  if ((u.email || '').toLowerCase() === ADMIN_EMAIL) return '<span class="rounded-full bg-emerald-500/20 text-emerald-300 px-2 py-0.5 text-[10px] font-bold">ADMIN</span>';
+  if (isAdminEmail(u.email)) return '<span class="rounded-full bg-emerald-500/20 text-emerald-300 px-2 py-0.5 text-[10px] font-bold">ADMIN</span>';
   if (u.status === 'pending') return '<span class="rounded-full bg-amber-500/20 text-amber-300 px-2 py-0.5 text-[10px] font-bold">PENDING</span>';
   if (isUserDeactivated(u)) return '<span class="rounded-full bg-rose-500/20 text-rose-300 px-2 py-0.5 text-[10px] font-bold">DEACTIVATED</span>';
   return '<span class="rounded-full bg-emerald-500/20 text-emerald-300 px-2 py-0.5 text-[10px] font-bold">ACTIVE</span>';
 }
 
 function renderAdminTab() {
-  const pending = adminUsers.filter(u => u.status === 'pending' && (u.email || '').toLowerCase() !== ADMIN_EMAIL);
-  const active = adminUsers.filter(u => (u.email || '').toLowerCase() === ADMIN_EMAIL || u.status === 'approved');
-  const allAudit = adminUsers.slice().sort((a, b) => String(a.email || '').localeCompare(String(b.email || '')));
-  const list = adminSubTab === 'pending' ? pending : adminSubTab === 'active' ? active : allAudit;
+  if (adminSubTab !== 'pending' && adminSubTab !== 'all') adminSubTab = 'pending';
+  const { pending, allUsers, duplicateDocs } = getAdminTabLists(adminUsers);
+  const list = adminSubTab === 'pending' ? pending : allUsers;
 
   return `
   <section class="rounded-3xl bg-slate-900 border border-slate-800 p-4 space-y-3">
@@ -1114,15 +1318,20 @@ function renderAdminTab() {
       </div>
       <button type="button" id="adminRefreshBtn" class="rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-[11px] font-bold text-emerald-300 hover:border-emerald-500/50 shrink-0">↻ Refresh</button>
     </div>
-    <div class="grid grid-cols-3 gap-1.5">
-      <button type="button" data-admin-tab="pending" class="admin-sub-btn rounded-xl py-2.5 px-1 text-[11px] font-bold border ${adminSubTab === 'pending' ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-950 text-slate-300 border-slate-800'}">Pending (${pending.length})</button>
-      <button type="button" data-admin-tab="active" class="admin-sub-btn rounded-xl py-2.5 px-1 text-[11px] font-bold border ${adminSubTab === 'active' ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-950 text-slate-300 border-slate-800'}">Active (${active.length})</button>
-      <button type="button" data-admin-tab="all" class="admin-sub-btn rounded-xl py-2.5 px-1 text-[11px] font-bold border ${adminSubTab === 'all' ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-950 text-slate-300 border-slate-800'}">All Users (${allAudit.length})</button>
+    <div class="grid grid-cols-2 gap-2">
+      <button type="button" data-admin-tab="pending" class="admin-sub-btn rounded-xl py-2.5 px-2 text-xs font-bold border ${adminSubTab === 'pending' ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-950 text-slate-300 border-slate-800'}">Pending (${pending.length})</button>
+      <button type="button" data-admin-tab="all" class="admin-sub-btn rounded-xl py-2.5 px-2 text-xs font-bold border ${adminSubTab === 'all' ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-950 text-slate-300 border-slate-800'}">All Users (${allUsers.length})</button>
     </div>
+    ${duplicateDocs.length > 0 ? `
+      <div class="flex items-center justify-between gap-2 rounded-2xl bg-amber-500/10 border border-amber-500/30 px-3.5 py-2.5">
+        <p class="text-[11px] text-amber-200">${duplicateDocs.length} duplicate entry hidden (already superseded).</p>
+        <button type="button" id="cleanDuplicatesBtn" class="rounded-lg bg-amber-500/20 border border-amber-500/40 px-2.5 py-1 text-[10px] font-bold text-amber-200 shrink-0">Clean Up</button>
+      </div>
+    ` : ''}
   </section>
   <div class="space-y-2.5">
     ${list.map(u => {
-      const isSelf = (u.email || '').toLowerCase() === ADMIN_EMAIL;
+      const isSelf = isAdminEmail(u.email);
       const deactivated = isUserDeactivated(u);
       return `
       <div class="rounded-2xl bg-slate-900 border border-slate-800 p-4 space-y-3">
@@ -1134,35 +1343,73 @@ function renderAdminTab() {
           ${formatUserStatusBadge(u)}
         </div>
         <div class="flex flex-wrap gap-1.5">
-          <button type="button" data-view-user="${esc(u.id)}" class="admin-view-btn rounded-lg bg-slate-800 border border-slate-700 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200">View Data</button>
-          ${!isSelf && adminSubTab === 'pending' ? `
-            <button type="button" data-user-action="approve" data-uid="${esc(u.id)}" class="admin-act-btn rounded-lg bg-emerald-500 px-3 py-1.5 text-[11px] font-bold text-slate-950">Approve</button>
-          ` : ''}
-          ${!isSelf && adminSubTab !== 'pending' ? (
-            deactivated
-              ? `<button type="button" data-user-action="approve" data-uid="${esc(u.id)}" class="admin-act-btn rounded-lg bg-emerald-500 px-3 py-1.5 text-[11px] font-bold text-slate-950">Reactivate</button>`
-              : `<button type="button" data-user-action="deactivate" data-uid="${esc(u.id)}" class="admin-act-btn rounded-lg bg-rose-500/20 border border-rose-500/40 px-3 py-1.5 text-[11px] font-bold text-rose-300">Deactivate</button>`
-          ) : ''}
+          ${adminSubTab === 'pending' ? `
+            <button type="button" data-user-action="approve" data-uid="${esc(u.id)}" class="admin-act-btn rounded-lg bg-emerald-500 px-3.5 py-1.5 text-[11px] font-bold text-slate-950">Approve</button>
+            <button type="button" data-user-action="reject" data-uid="${esc(u.id)}" class="admin-act-btn rounded-lg bg-rose-500/20 border border-rose-500/40 px-3.5 py-1.5 text-[11px] font-bold text-rose-300">Reject</button>
+          ` : `
+            <button type="button" data-view-user="${esc(u.id)}" class="admin-view-btn rounded-lg bg-slate-800 border border-slate-700 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200">View Data</button>
+            ${!isSelf ? (
+              deactivated
+                ? `<button type="button" data-user-action="reactivate" data-uid="${esc(u.id)}" class="admin-act-btn rounded-lg bg-emerald-500 px-3 py-1.5 text-[11px] font-bold text-slate-950">Reactivate</button>`
+                : `<button type="button" data-user-action="deactivate" data-uid="${esc(u.id)}" class="admin-act-btn rounded-lg bg-rose-500/20 border border-rose-500/40 px-3 py-1.5 text-[11px] font-bold text-rose-300">Deactivate</button>`
+            ) : ''}
+          `}
         </div>
       </div>`;
     }).join('') || `<div class="rounded-2xl bg-slate-900 border border-slate-800 p-6 text-center text-xs text-slate-400">${adminLoadedOnce ? 'No users in this list.' : 'Tap ↻ Refresh to load users from cloud.'}</div>`}
   </div>`;
 }
 
+function openCleanDuplicatesModal(duplicateDocs) {
+  openModal(`
+  <h3 class="text-base font-bold text-white mb-2">Remove Duplicate Records?</h3>
+  <p class="text-xs text-slate-400 mb-3">These stale Firestore user entries share an email with a newer/approved entry and are safe to delete:</p>
+  <div class="space-y-1.5 max-h-[40vh] overflow-y-auto mb-4">
+    ${duplicateDocs.map(d => `<div class="rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-slate-300 flex items-center justify-between gap-2"><span class="truncate">${esc(d.email || d.id)}</span><span class="text-[10px] font-bold uppercase text-amber-300 shrink-0">${esc(d.status || 'unknown')}</span></div>`).join('')}
+  </div>
+  <div class="flex gap-2">
+    <button type="button" id="cancelCleanDupBtn" class="flex-1 rounded-xl bg-slate-800 py-3 text-xs font-bold text-slate-200">Cancel</button>
+    <button type="button" id="confirmCleanDupBtn" class="flex-1 rounded-xl bg-amber-500 py-3 text-xs font-bold text-slate-950">Delete Duplicates</button>
+  </div>`);
+  document.getElementById('cancelCleanDupBtn').addEventListener('click', closeModal);
+  document.getElementById('confirmCleanDupBtn').addEventListener('click', async () => {
+    closeModal();
+    let deleted = 0;
+    const removedIds = new Set();
+    for (const d of duplicateDocs) {
+      try {
+        await deleteDoc(doc(db, 'users', d.id));
+        removedIds.add(d.id);
+        deleted++;
+      } catch (err) {
+        if (err?.code === 'resource-exhausted') { setQuotaBlocked(currentAuthUser?.uid); break; }
+      }
+    }
+    adminUsers = adminUsers.filter(u => !removedIds.has(u.id));
+    showToast(deleted > 0 ? `Removed ${deleted} duplicate record(s)` : 'Could not remove duplicates');
+    render();
+  });
+}
+
 async function openUserReadOnlyModal(targetUid) {
   const u = adminUsers.find(x => x.id === targetUid);
-  const tSnap = await getDoc(doc(db, 'users', targetUid, 'data', 'tracker'));
-  const tData = tSnap.exists() ? tSnap.data() : emptyState();
-  const m = computeMetricsFromState(tData, toLocalDateStr());
-  openModal(`
-  <div class="flex items-center justify-between mb-3">
-    <div><h3 class="text-base font-bold text-white">${esc(u?.name || 'User')}</h3><p class="text-[11px] text-slate-400">${esc(u?.email || '')} · Read-Only</p></div>
-    <button type="button" id="closeModalBtn" class="h-8 w-8 rounded-lg bg-slate-800 text-slate-300">✕</button>
-  </div>
-  <div class="space-y-1.5 max-h-[50vh] overflow-y-auto">
-    ${m.items.map(i => `<div class="flex items-center justify-between rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs"><span class="${i.done ? 'line-through text-slate-500' : 'text-slate-200'}">${i.done ? '✅' : '⬜'} ${esc(i.title)}</span><span class="font-bold text-emerald-400">${i.earned}/${i.points}</span></div>`).join('') || '<p class="text-xs text-slate-500 text-center py-4">No tasks today.</p>'}
-  </div>`);
-  document.getElementById('closeModalBtn').addEventListener('click', closeModal);
+  try {
+    const tSnap = await getDoc(doc(db, 'users', targetUid, 'data', 'tracker'));
+    const tData = tSnap.exists() ? tSnap.data() : emptyState();
+    const m = computeMetricsFromState(tData, toLocalDateStr());
+    openModal(`
+    <div class="flex items-center justify-between mb-3">
+      <div><h3 class="text-base font-bold text-white">${esc(u?.name || 'User')}</h3><p class="text-[11px] text-slate-400">${esc(u?.email || '')} · Read-Only</p></div>
+      <button type="button" id="closeModalBtn" class="h-8 w-8 rounded-lg bg-slate-800 text-slate-300">✕</button>
+    </div>
+    <div class="space-y-1.5 max-h-[50vh] overflow-y-auto">
+      ${m.items.map(i => `<div class="flex items-center justify-between rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs"><span class="${i.done ? 'line-through text-slate-500' : 'text-slate-200'}">${i.done ? '✅' : '⬜'} ${esc(i.title)}</span><span class="font-bold text-emerald-400">${i.earned}/${i.points}</span></div>`).join('') || '<p class="text-xs text-slate-500 text-center py-4">No tasks today.</p>'}
+    </div>`);
+    document.getElementById('closeModalBtn').addEventListener('click', closeModal);
+  } catch (err) {
+    if (err?.code === 'resource-exhausted') setQuotaBlocked(currentAuthUser?.uid);
+    showToast(err?.code === 'resource-exhausted' ? QUOTA_LIMIT_MESSAGE : 'Could not load user data');
+  }
 }
 
 function openSatisfactionModal(task) {
@@ -1200,7 +1447,7 @@ function openSatisfactionModal(task) {
         collapsedSlots[task.slotId] = true;
         showToast(`🎉 Slot Complete! ${MOTIVATION_QUOTES[Math.floor(Math.random() * MOTIVATION_QUOTES.length)]}`);
       } else {
-        showToast(`Saved: ${Math.round(val * 100)}% satisfaction`);
+        showToast(`Saved locally: ${Math.round(val * 100)}% satisfaction`);
       }
       saveState();
       render();
@@ -1370,8 +1617,6 @@ function openConfirmResetModal() {
   </div>`);
   document.getElementById('cancelResetBtn').addEventListener('click', closeModal);
   document.getElementById('confirmResetBtn').addEventListener('click', () => {
-    clearTimeout(saveDebounceTimer);
-    saveDebounceTimer = null;
     state = emptyState();
     if (currentAuthUser) {
       saveCachedState(currentAuthUser.uid, state);
@@ -1486,6 +1731,10 @@ async function mergeImportedData(rawText) {
 function bindTabEvents() {
   document.getElementById('syncNowBtn')?.addEventListener('click', manualSyncNow);
   document.getElementById('adminRefreshBtn')?.addEventListener('click', () => fetchAdminUsers(true));
+  document.getElementById('cleanDuplicatesBtn')?.addEventListener('click', () => {
+    const { duplicateDocs } = getAdminTabLists(adminUsers);
+    if (duplicateDocs.length > 0) openCleanDuplicatesModal(duplicateDocs);
+  });
 
   document.getElementById('toggleHolidayBtn')?.addEventListener('click', () => {
     const today = toLocalDateStr();
@@ -1563,13 +1812,47 @@ function bindTabEvents() {
     if (!isAdminUser) return;
     if (isQuotaBlocked(currentAuthUser?.uid)) { showToast(QUOTA_LIMIT_MESSAGE); return; }
     const targetUid = b.dataset.uid;
+    const targetUser = adminUsers.find(u => u.id === targetUid);
+    const targetEmailNorm = normalizeEmail(targetUser?.email);
     const ref = doc(db, 'users', targetUid);
     const action = b.dataset.userAction;
     try {
-      if (action === 'approve') {
+      if (action === 'approve' || action === 'reactivate') {
         await updateDoc(ref, { status: 'approved', disabledUntil: null, deactivatedAt: null });
-        adminUsers = adminUsers.map(u => u.id === targetUid ? { ...u, status: 'approved', disabledUntil: null } : u);
-        showToast('User reactivated');
+        const removedIds = new Set();
+        // Clean up any duplicate pending records sharing this exact email
+        if (targetEmailNorm) {
+          const dupes = adminUsers.filter(
+            u => u.id !== targetUid && normalizeEmail(u.email) === targetEmailNorm && u.status === 'pending'
+          );
+          for (const d of dupes) {
+            try {
+              await deleteDoc(doc(db, 'users', d.id));
+              removedIds.add(d.id);
+            } catch {}
+          }
+        }
+        adminUsers = adminUsers
+          .filter(u => !removedIds.has(u.id))
+          .map(u => u.id === targetUid ? { ...u, status: 'approved', disabledUntil: null, deactivatedAt: null } : u);
+        showToast(action === 'approve' ? 'User approved' : 'User reactivated');
+      } else if (action === 'reject') {
+        await deleteDoc(ref);
+        const removedIds = new Set([targetUid]);
+        // Also remove any extra duplicate pending docs for this same email (never touch approved docs)
+        if (targetEmailNorm) {
+          const otherPending = adminUsers.filter(
+            u => u.id !== targetUid && normalizeEmail(u.email) === targetEmailNorm && u.status === 'pending'
+          );
+          for (const d of otherPending) {
+            try {
+              await deleteDoc(doc(db, 'users', d.id));
+              removedIds.add(d.id);
+            } catch {}
+          }
+        }
+        adminUsers = adminUsers.filter(u => !removedIds.has(u.id));
+        showToast('Request rejected & removed');
       } else if (action === 'deactivate') {
         await updateDoc(ref, { status: 'deactivated', disabledUntil: null, deactivatedAt: serverTimestamp() });
         adminUsers = adminUsers.map(u => u.id === targetUid ? { ...u, status: 'deactivated', disabledUntil: null } : u);
@@ -1585,6 +1868,7 @@ function bindTabEvents() {
 
 async function handleGoogleSignIn() {
   forcedDeactivatedNotice = false;
+  currentProfile = null;
   try { await signInWithPopup(auth, googleProvider); }
   catch { showToast('Google Sign-In cancelled or failed'); }
 }
@@ -1593,6 +1877,7 @@ async function handleSignOut() {
   cleanupListeners();
   currentProfile = null;
   isAdminUser = false;
+  forcedDeactivatedNotice = false;
   await signOut(auth).catch(() => {});
   showToast('Signed out');
 }
@@ -1619,7 +1904,6 @@ window.addEventListener('online', () => {
     return;
   }
   setSyncBadge(Boolean(currentAuthUser), 'Online');
-  flushPendingSync(false);
 });
 window.addEventListener('offline', () => setSyncBadge(false, 'Offline'));
 
@@ -1629,15 +1913,16 @@ setTimeout(() => {
     if (cachedUid && cachedUid === auth.currentUser?.uid) {
       state = loadCachedState(cachedUid);
       lastSyncedAt = loadLastSyncedAt(cachedUid);
-      isAdminUser = (auth.currentUser?.email || '').toLowerCase() === ADMIN_EMAIL;
-      showAppShell();
+      isAdminUser = isAdminEmail(auth.currentUser?.email);
+      currentProfile = {
+        email: auth.currentUser?.email,
+        status: (isAdminUser || hasLocalCache(cachedUid)) ? 'approved' : 'pending'
+      };
+      if (!getAccessBlockReason(currentProfile)) showAppShell();
+      else showAuthGate(PENDING_GATE_CONFIG);
     } else {
       setSyncBadge(false, 'Offline');
-      showAuthGate({
-        title: 'Sign in to Day Schedule Tracker',
-        message: 'Signing in with Google helps maintain account security and data integrity. New accounts require Admin approval.',
-        allowSignOut: false
-      });
+      showAuthGate(SIGN_IN_GATE_CONFIG);
     }
   }
 }, 2500);
@@ -1651,17 +1936,9 @@ onAuthStateChanged(auth, (user) => {
     isAdminUser = false;
     setSyncBadge(false, 'Offline');
     if (forcedDeactivatedNotice) {
-      showAuthGate({
-        title: 'Account Deactivated',
-        message: 'Admin have deactivated you, please contact with admin.',
-        allowSignOut: false
-      });
+      showAuthGate(DEACTIVATED_GATE_CONFIG);
     } else {
-      showAuthGate({
-        title: 'Sign in to Day Schedule Tracker',
-        message: 'Signing in with Google helps maintain account security and data integrity. New accounts require Admin approval.',
-        allowSignOut: false
-      });
+      showAuthGate(SIGN_IN_GATE_CONFIG);
     }
     return;
   }
