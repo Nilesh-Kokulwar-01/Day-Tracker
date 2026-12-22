@@ -25,3 +25,4 @@ html, body {
 .pb-nav { padding-bottom: calc(5.5rem + var(--safe-bottom)); }
 .bottom-nav-pad { padding-bottom: var(--safe-bottom); }
 .top-safe { padding-top: var(--safe-top); }
+#nl-badge-frame { display: none; }
