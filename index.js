@@ -80,7 +80,7 @@ const PENDING_GATE_CONFIG = {
 
 const DEACTIVATED_GATE_CONFIG = {
   title: 'Account Deactivated',
-  message: 'Admin have deactivated you, please contact with admin.',
+  message: 'Your account is deactivated, please contact with admin.',
   footerNote: '',
   allowSignOut: false,
   subtitle: 'Sign in required'
@@ -126,6 +126,13 @@ function toLocalDateStr(dateObj = new Date()) {
   const m = String(dateObj.getMonth() + 1).padStart(2, '0');
   const d = String(dateObj.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+function formatDateDMY(dateStr) {
+  const parts = String(dateStr || '').split('-');
+  if (parts.length !== 3) return String(dateStr || '');
+  const [y, m, d] = parts;
+  return `${d.padStart(2, '0')}-${m.padStart(2, '0')}-${y}`;
 }
 
 function buildBackupFilename(dateObj = new Date()) {
@@ -417,7 +424,7 @@ function getAccessBlockReason(profile) {
   if (profile.status !== 'approved') {
     return {
       title: 'Access Restricted',
-      message: 'Admin have deactivated you, please contact with admin.',
+      message: 'Your account is deactivated, please contact with admin.',
       footerNote: '',
       allowSignOut: true,
       hideMeta: false,
@@ -556,6 +563,87 @@ function computeMetricsFromState(targetState, dateStr) {
 
 function computeMetrics(dateStr) {
   return computeMetricsFromState(state, dateStr);
+}
+
+function renderSlotGroupedDayItemsHtml(items, timeSlots = [], dayTotal = 0) {
+  if (!Array.isArray(items) || items.length === 0) {
+    return '<p class="text-xs text-slate-500 text-center py-4">No tasks recorded for this day.</p>';
+  }
+  const slotList = Array.isArray(timeSlots) ? timeSlots : [];
+  const slotMapById = new Map();
+  const slotMapByName = new Map();
+  slotList.forEach(s => {
+    if (!s) return;
+    slotMapById.set(s.id, s);
+    slotMapByName.set(`${s.label} — ${s.category}`, s);
+  });
+
+  const computedTotal = Number(dayTotal) > 0
+    ? Number(dayTotal)
+    : items.reduce((s, x) => s + Number(x.points || 0), 0);
+
+  const groups = {};
+  items.forEach(i => {
+    const matchedSlot = (i.slotId && slotMapById.get(i.slotId))
+      || (i.slotName && slotMapByName.get(i.slotName))
+      || null;
+    const slotLabel = matchedSlot
+      ? `${matchedSlot.label} — ${matchedSlot.category}`
+      : (i.slotName || 'Unassigned');
+    const key = matchedSlot ? matchedSlot.id : slotLabel;
+    const range = parseSlotRange(String(slotLabel).split('—')[0].trim());
+    const order = matchedSlot && typeof matchedSlot.order === 'number'
+      ? matchedSlot.order
+      : (range ? range.startMin : 999);
+    if (!groups[key]) {
+      groups[key] = { slotLabel, order, tasks: [] };
+    }
+    groups[key].tasks.push(i);
+  });
+
+  const sortedGroups = Object.values(groups).sort((a, b) => {
+    if (a.order !== b.order) return a.order - b.order;
+    return String(a.slotLabel).localeCompare(String(b.slotLabel));
+  });
+
+  return sortedGroups.map(group => {
+    const gDone = group.tasks.filter(t => t.done).length;
+    const gTotalPts = group.tasks.reduce((s, t) => s + Number(t.points || 0), 0);
+    const gEarnedPts = group.tasks.reduce((s, t) => s + (t.done ? Number(t.earned || 0) : 0), 0);
+    const allDone = gDone === group.tasks.length && group.tasks.length > 0;
+
+    return `
+    <section class="rounded-2xl bg-slate-950/70 border border-slate-800 overflow-hidden">
+      <div class="flex items-start justify-between gap-2 px-3 py-2.5 bg-slate-800/60 border-b border-slate-800">
+        <div class="flex-1 min-w-0">
+          <h4 class="text-[11px] font-bold tracking-wide text-slate-100 break-words leading-snug">${esc(group.slotLabel)}</h4>
+          <p class="text-[10px] text-slate-400 mt-0.5">${gDone}/${group.tasks.length} done · ${+gEarnedPts.toFixed(2)}/${+gTotalPts.toFixed(2)} pts</p>
+        </div>
+        ${allDone ? '<span class="rounded-full bg-emerald-500/20 text-emerald-400 px-2 py-0.5 text-[9px] font-bold shrink-0 mt-0.5">DONE</span>' : ''}
+      </div>
+      <div class="divide-y divide-slate-800/70">
+        ${group.tasks.map(i => {
+          const pts = +Number(i.points || 0).toFixed(2);
+          const earned = +Number(i.earned || 0).toFixed(2);
+          const impactPct = computedTotal > 0
+            ? ((Number(i.points || 0) / computedTotal) * 100).toFixed(1)
+            : '0.0';
+          return `
+          <div class="flex items-start gap-2.5 px-3 py-2.5 text-xs">
+            <span class="shrink-0 mt-0.5">${i.done ? '✅' : '⬜'}</span>
+            <div class="flex-1 min-w-0">
+              <p class="break-words leading-snug font-medium ${i.done ? 'text-slate-200' : 'text-slate-500'}">${esc(i.title)}</p>
+              <div class="flex flex-wrap items-center gap-1.5 mt-1.5">
+                <span class="rounded-md bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-emerald-400">${earned}/${pts} pts</span>
+                <span class="rounded-md bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 text-[10px] font-bold text-sky-300">${impactPct}% impact</span>
+                ${i.done && Number(i.rating || 0) > 0 ? `<span class="rounded-md border px-2 py-0.5 text-[10px] font-bold ${getSatisfactionBadgeClasses(i.rating)}">${Math.round(Number(i.rating) * 100)}% sat.</span>` : ''}
+              </div>
+            </div>
+          </div>`;
+        }).join('')}
+      </div>
+    </section>`;
+  }).join('');
 }
 
 function lockPastDays() {
@@ -1065,7 +1153,7 @@ function renderTodayTab() {
       </div>
       <div class="flex-1 min-w-0">
         <div class="flex items-baseline justify-between gap-2">
-          <h2 class="text-sm font-semibold text-slate-200">${m.isHoliday ? 'Holiday Mode' : 'Daily Progress'}</h2>
+          <h2 class="text-sm font-semibold text-slate-200">${m.isHoliday ? 'Holiday Mode' : "Today's Progress"}</h2>
           <span class="text-xs font-bold ${m.isHoliday ? 'text-amber-400' : 'text-emerald-400'}">${m.isHoliday ? 'Locked' : `${pctRounded}%`}</span>
         </div>
         <p class="text-xs text-slate-400 mt-1">
@@ -1079,7 +1167,7 @@ function renderTodayTab() {
           <button type="button" id="toggleHolidayBtn" class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold border transition-colors ${m.isHoliday ? 'bg-amber-500/20 border-amber-500/50 text-amber-300' : 'bg-slate-950/60 border-slate-700 text-slate-300 hover:border-slate-500'}">
             <span>${m.isHoliday ? '🌴 Holiday Mode ON' : 'Mark as Holiday'}</span>
           </button>
-          <span class="text-[11px] text-slate-500">Auto-locks 12 AM</span>
+          <span class="text-[11px] text-slate-500">Auto locks at 12:00 AM</span>
         </div>
       </div>
     </div>
@@ -1118,12 +1206,12 @@ function renderTodayTab() {
 
       html += `
       <section class="rounded-2xl bg-slate-900/90 border border-slate-800/90 overflow-hidden">
-        <button type="button" data-slot-id="${esc(group.slotId)}" class="slot-toggle w-full flex items-center justify-between gap-3 px-4 py-3.5 text-left active:bg-slate-800/60 transition-colors">
-          <div class="min-w-0">
-            <h3 class="text-xs font-bold tracking-wide text-slate-100 truncate">${esc(group.slotLabel)}</h3>
+        <button type="button" data-slot-id="${esc(group.slotId)}" class="slot-toggle w-full flex items-start justify-between gap-3 px-4 py-3.5 text-left active:bg-slate-800/60 transition-colors">
+          <div class="flex-1 min-w-0">
+            <h3 class="text-xs font-bold tracking-wide text-slate-100 break-words leading-snug">${esc(group.slotLabel)}</h3>
             <p class="text-[11px] text-slate-400 mt-0.5">${gDone}/${group.tasks.length} done · ${+gEarnedPts.toFixed(2)}/${+gTotalPts.toFixed(2)} pts</p>
           </div>
-          <div class="flex items-center gap-2 shrink-0">
+          <div class="flex items-center gap-2 shrink-0 pt-0.5">
             ${allDone ? '<span class="rounded-full bg-emerald-500/20 text-emerald-400 px-2 py-0.5 text-[10px] font-bold">DONE</span>' : ''}
             <svg class="w-4 h-4 text-slate-400 transition-transform ${isCollapsed ? '-rotate-90' : ''}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
           </div>
@@ -1136,7 +1224,7 @@ function renderTodayTab() {
                   ${t.done ? '<svg class="w-4 h-4 text-slate-950" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>' : ''}
                 </div>
                 <div class="flex-1 min-w-0">
-                  <p class="text-[13.5px] leading-snug font-medium ${t.done ? 'text-slate-500 line-through' : 'text-slate-100'}">${esc(t.title)}</p>
+                  <p class="text-[13.5px] leading-snug font-medium break-words ${t.done ? 'text-slate-500 line-through' : 'text-slate-100'}">${esc(t.title)}</p>
                   <div class="flex flex-wrap items-center gap-1.5 mt-1.5">
                     <span class="rounded-md bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-emerald-400">${t.done ? `${t.earned}/${t.points} pts` : `+${t.points} pts`}</span>
                     <span class="rounded-md bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 text-[10px] font-bold text-sky-300">${m.total > 0 ? `${((Number(t.points || 0) / m.total) * 100).toFixed(1)}% impact` : '0%'}</span>
@@ -1203,9 +1291,9 @@ function renderCalendarTab() {
 
   return `
   <div class="grid grid-cols-3 gap-2">
-    <div class="rounded-2xl bg-slate-900 border border-slate-800 p-3"><p class="text-[10px] font-medium text-slate-400 leading-tight">Current Streak</p><p class="text-xl font-extrabold text-amber-400 mt-1">${streak} <span class="text-[10px] font-semibold text-slate-400">days</span></p></div>
-    <div class="rounded-2xl bg-slate-900 border border-slate-800 p-3"><p class="text-[10px] font-medium text-slate-400 leading-tight">${MONTH_NAMES[calMonth].slice(0, 3)} Holidays</p><p class="text-xl font-extrabold text-sky-400 mt-1">${monthHolidays} <span class="text-[10px] font-semibold text-slate-400">${monthHolidays === 1 ? 'day' : 'days'}</span></p></div>
-    <div class="rounded-2xl bg-slate-900 border border-slate-800 p-3"><p class="text-[10px] font-medium text-slate-400 leading-tight">Locked Days</p><p class="text-xl font-extrabold text-emerald-400 mt-1">${totalLockedDays} <span class="text-[10px] font-semibold text-slate-400">${totalLockedDays === 1 ? 'day' : 'days'}</span></p></div>
+    <div class="rounded-2xl bg-slate-900 border border-slate-800 p-3 flex flex-col justify-between"><p class="text-[10px] font-medium text-slate-400 leading-tight">Current Streak <span class="whitespace-nowrap">(≥80%)</span></p><p class="text-xl font-extrabold text-amber-400 mt-1">${streak} <span class="text-[10px] font-semibold text-slate-400">days</span></p></div>
+    <div class="rounded-2xl bg-slate-900 border border-slate-800 p-3 flex flex-col justify-between"><p class="text-[10px] font-medium text-slate-400 leading-tight">${MONTH_NAMES[calMonth].slice(0, 3)} Holidays</p><p class="text-xl font-extrabold text-sky-400 mt-1">${monthHolidays} <span class="text-[10px] font-semibold text-slate-400">${monthHolidays === 1 ? 'day' : 'days'}</span></p></div>
+    <div class="rounded-2xl bg-slate-900 border border-slate-800 p-3 flex flex-col justify-between"><p class="text-[10px] font-medium text-slate-400 leading-tight">Locked Days</p><p class="text-xl font-extrabold text-emerald-400 mt-1">${totalLockedDays} <span class="text-[10px] font-semibold text-slate-400">${totalLockedDays === 1 ? 'day' : 'days'}</span></p></div>
   </div>
   <section class="rounded-3xl bg-slate-900/90 border border-slate-800 p-4">
     <div class="flex items-center justify-between mb-4">
@@ -1248,15 +1336,15 @@ function renderTasksTab() {
       const slotTasks = state.tasks.filter(t => t.slotId === s.id);
       return `
       <section class="rounded-2xl bg-slate-900 border border-slate-800 overflow-hidden">
-        <div class="flex items-center justify-between gap-2 px-4 py-2.5 bg-slate-800/60 border-b border-slate-800">
-          <div class="min-w-0"><h3 class="text-[11px] font-bold text-slate-200 uppercase truncate">${esc(s.label)} — ${esc(s.category)}</h3><p class="text-[10px] text-slate-400">${slotTasks.length} tasks</p></div>
-          <button type="button" data-edit-slot="${esc(s.id)}" class="edit-slot-btn h-7 w-7 rounded-lg bg-slate-900/80 border border-slate-700 text-xs text-slate-300">✎</button>
+        <div class="flex items-start justify-between gap-2 px-4 py-2.5 bg-slate-800/60 border-b border-slate-800">
+          <div class="flex-1 min-w-0"><h3 class="text-[11px] font-bold text-slate-200 uppercase break-words leading-snug">${esc(s.label)} — ${esc(s.category)}</h3><p class="text-[10px] text-slate-400 mt-0.5">${slotTasks.length} tasks</p></div>
+          <button type="button" data-edit-slot="${esc(s.id)}" class="edit-slot-btn h-7 w-7 rounded-lg bg-slate-900/80 border border-slate-700 text-xs text-slate-300 shrink-0">✎</button>
         </div>
         <div class="divide-y divide-slate-800/80">
           ${slotTasks.map(t => `
-            <div class="flex items-center justify-between gap-3 px-4 py-3">
+            <div class="flex items-start justify-between gap-3 px-4 py-3">
               <div class="min-w-0 flex-1 ${t.enabled === false ? 'opacity-45' : ''}">
-                <p class="text-[13px] font-medium text-slate-100 truncate">${esc(t.title)}</p>
+                <p class="text-[13px] font-medium text-slate-100 break-words leading-snug">${esc(t.title)}</p>
                 <div class="flex items-center gap-1.5 mt-1">
                   <span class="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-emerald-400">${t.points} pts</span>
                   <span class="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">${esc(getRecurrenceLabel(t))}</span>
@@ -1430,10 +1518,10 @@ async function openUserReadOnlyModal(targetUid) {
         : getScoreBadgeClasses(score);
 
       openModal(`
-      <div class="flex items-center justify-between gap-2 mb-3">
-        <div class="min-w-0">
-          <h3 class="text-base font-bold text-white truncate">${esc(u.name || 'User')}</h3>
-          <p class="text-[11px] text-slate-400 truncate">${esc(ds)} · ${isToday ? 'Today (Read-Only)' : '🔒 Locked Record'}</p>
+      <div class="flex items-start justify-between gap-2 mb-3">
+        <div class="flex-1 min-w-0">
+          <h3 class="text-base font-bold text-white break-words">${esc(u.name || 'User')}</h3>
+          <p class="text-[11px] text-slate-400">${esc(formatDateDMY(ds))}${isToday ? '' : ' · 🔒 Locked Record'}</p>
         </div>
         <button type="button" id="closeModalBtn" class="h-8 w-8 rounded-lg bg-slate-800 text-slate-300 shrink-0">✕</button>
       </div>
@@ -1442,18 +1530,8 @@ async function openUserReadOnlyModal(targetUid) {
         <span class="rounded-full border px-2.5 py-1 text-[11px] font-bold ${badgeCls}">${snap.isHoliday ? '🌴 Holiday' : `${Math.round(score)}% · ${earned}/${total} pts`}</span>
       </div>
       ${snap.isHoliday ? '<div class="rounded-xl bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-[11px] text-amber-200 mb-3">Holiday Mode was ON for this day.</div>' : `<p class="text-[11px] text-slate-400 mb-2">${doneCount}/${items.length} tasks completed</p>`}
-      <div class="space-y-1.5 max-h-[50vh] overflow-y-auto">
-        ${items.map(i => `
-          <div class="flex items-start justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2.5 text-xs">
-            <div class="min-w-0 flex-1">
-              <p class="${i.done ? 'text-slate-200' : 'text-slate-500'}">${i.done ? '✅' : '⬜'} ${esc(i.title)}</p>
-              <div class="flex flex-wrap items-center gap-1.5 mt-1">
-                ${i.slotName ? `<span class="text-[10px] text-slate-500 truncate">${esc(i.slotName)}</span>` : ''}
-                ${i.done && Number(i.rating || 0) > 0 ? `<span class="rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${getSatisfactionBadgeClasses(i.rating)}">${Math.round(Number(i.rating) * 100)}% sat.</span>` : ''}
-              </div>
-            </div>
-            <span class="font-bold text-emerald-400 shrink-0">${+Number(i.earned || 0).toFixed(2)}/${+Number(i.points || 0).toFixed(2)}</span>
-          </div>`).join('') || '<p class="text-xs text-slate-500 text-center py-4">No tasks recorded for this day.</p>'}
+      <div class="space-y-2.5 max-h-[55vh] overflow-y-auto">
+        ${renderSlotGroupedDayItemsHtml(items, tData.timeSlots, total)}
       </div>`);
 
       document.getElementById('closeModalBtn').addEventListener('click', closeModal);
@@ -1718,9 +1796,20 @@ function openTaskFormModal(task = null) {
 function openLockedSnapshotModal(ds) {
   const snap = state.history[ds];
   if (!snap) return;
+  const items = Array.isArray(snap.items) ? snap.items : [];
+  const total = +Number(snap.total || 0).toFixed(2);
   openModal(`
-  <div class="flex items-center justify-between mb-3"><div><h3 class="text-base font-bold text-white">${esc(ds)}</h3><p class="text-[11px] text-amber-400 font-semibold">🔒 Locked Record</p></div><button type="button" id="closeModalBtn" class="h-8 w-8 rounded-lg bg-slate-800 text-slate-300">✕</button></div>
-  <div class="space-y-1.5 max-h-[55vh] overflow-y-auto">${(snap.items || []).map(i => `<div class="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2 text-xs"><span class="${i.done ? 'text-slate-200' : 'text-slate-500'}">${i.done ? '✅' : '⬜'} ${esc(i.title)}</span><span class="font-bold text-emerald-400">${i.earned}/${i.points} pts</span></div>`).join('')}</div>`);
+  <div class="flex items-center justify-between gap-2 mb-3">
+    <div>
+      <h3 class="text-base font-bold text-white">${esc(formatDateDMY(ds))}</h3>
+      <p class="text-[11px] text-amber-400 font-semibold">🔒 Locked Record</p>
+    </div>
+    <button type="button" id="closeModalBtn" class="h-8 w-8 rounded-lg bg-slate-800 text-slate-300 shrink-0">✕</button>
+  </div>
+  ${snap.isHoliday ? '<div class="rounded-xl bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-[11px] text-amber-200 mb-3">Holiday Mode was ON for this day.</div>' : ''}
+  <div class="space-y-2.5 max-h-[55vh] overflow-y-auto">
+    ${renderSlotGroupedDayItemsHtml(items, state.timeSlots, total)}
+  </div>`);
   document.getElementById('closeModalBtn').addEventListener('click', closeModal);
 }
 
