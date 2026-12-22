@@ -233,7 +233,7 @@ function showToast(msg) {
   el.textContent = msg;
   el.classList.remove('hidden');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.add('hidden'), 3500);
+  toastTimer = setTimeout(() => el.classList.add('hidden'), 5000);
 }
 
 function setSyncBadge(online, labelOverride = null) {
@@ -1165,9 +1165,9 @@ function renderTodayTab() {
         </div>
         <div class="mt-3 flex items-center justify-between gap-2">
           <button type="button" id="toggleHolidayBtn" class="inline-flex items-center justify-center text-center rounded-full px-3 py-1.5 text-[11px] leading-tight font-semibold border transition-colors ${m.isHoliday ? 'bg-amber-500/20 border-amber-500/50 text-amber-300' : 'bg-slate-950/60 border-slate-700 text-slate-300 hover:border-slate-500'}">
-            <span>${m.isHoliday ? '🌴 Holiday<br/>Mode ON' : 'Mark today<br/>as holiday'}</span>
+            <span>${m.isHoliday ? '🌴 Holiday<br/>Mode ON' : 'Mark today<br/> Holiday'}</span>
           </button>
-          <span class="text-[11px] leading-tight text-right text-slate-500">Saved to calendar<br/>at midnight</span>
+          <span class="text-[11px] leading-tight text-right text-slate-500">All Progress get Saved<br/>in Calendar at Midnight</span>
         </div>
       </div>
     </div>
@@ -1185,7 +1185,7 @@ function renderTodayTab() {
       </button>
     </div>
     <p class="text-[11px] text-slate-400 px-1">
-      Last cloud sync (IST): <strong class="${pendingFlag ? 'text-amber-300' : 'text-emerald-300'}">${esc(syncDisplay)}</strong>${pendingFlag ? ' · <span class="text-amber-300 font-semibold">Unsynced changes waiting — tap Sync Now</span>' : ''}
+      Last cloud sync (IST): <strong class="${pendingFlag ? 'text-amber-300' : 'text-emerald-300'}">${esc(syncDisplay)}</strong>${pendingFlag ? ' · <span class="text-amber-300 font-semibold">Unsynced changes Detected — tap Sync Now</span>' : ''}
     </p>
   </div>
   `;
@@ -1368,7 +1368,7 @@ function renderBackupTab() {
       <h2 class="text-base font-bold text-white">Cloud Account & Backup</h2>
       <p class="text-xs text-slate-400 mt-1">Signed in as <strong class="text-slate-200">${esc(currentAuthUser?.email || '')}</strong>.</p>
     </div>
-    <div class="rounded-2xl bg-amber-500/10 border border-amber-500/30 px-3.5 py-2.5 text-[11px] text-amber-200"><strong>⏰ Backup Reminder:</strong> Cloud stores only the latest ${MAX_CLOUD_HISTORY_DAYS} days of data. Please export backups regularly to keep your entire history safe.</div>
+    <div class="rounded-2xl bg-amber-500/10 border border-amber-500/30 px-3.5 py-2.5 text-[11px] text-amber-200"><strong>⏰ Backup Reminder:</strong> Cloud stores latest ${MAX_CLOUD_HISTORY_DAYS} days of data. Please export backups regularly to keep your Entire Data Safe.</div>
     <div class="grid grid-cols-2 gap-2.5">
       <button type="button" id="exportBtn" class="w-full rounded-xl bg-emerald-500 py-3 px-2 text-xs font-bold text-slate-950">Export Backup</button>
       <label class="flex items-center justify-center w-full rounded-xl bg-slate-800 border border-slate-700 py-3 px-2 text-xs font-bold text-slate-100 cursor-pointer">Import Backup<input id="importInput" type="file" accept=".json,application/json,text/plain,*/*" class="hidden" /></label>
@@ -1642,7 +1642,7 @@ function openSatisfactionModal(task) {
         collapsedSlots[task.slotId] = true;
         showToast(`🎉 Slot Complete! ${MOTIVATION_QUOTES[Math.floor(Math.random() * MOTIVATION_QUOTES.length)]}`);
       } else {
-        showToast(`Saved locally: ${Math.round(val * 100)}% satisfaction`);
+        showToast(`Task Saved locally with ${Math.round(val * 100)}% Satisfaction`);
       }
       saveState();
       render();
