@@ -4,3 +4,4 @@
 
 [build.environment]
   SECRETS_SCAN_OMIT_PATHS = "config.js,build-config.js"
+  SECRETS_SCAN_OMIT_KEYS = "SYNC_DEBOUNCE_MS"
