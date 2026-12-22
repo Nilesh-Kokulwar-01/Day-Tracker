@@ -634,7 +634,7 @@ async function manualSyncNow() {
     recordLastSync(currentAuthUser.uid, new Date());
     setSyncBadge(true, 'Online');
     if (currentTab === 'today' || currentTab === 'backup') render();
-    showToast('Uploaded to cloud (IST)');
+    showToast('Uploaded to cloud successfully');
   } catch (err) {
     const code = err?.code || 'unknown';
     if (code === 'resource-exhausted') {
@@ -973,9 +973,11 @@ function calculateStreak() {
 }
 
 function getScoreBadgeClasses(pct) {
-  if (pct >= 80) return 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40';
-  if (pct >= 50) return 'bg-amber-500/20 text-amber-300 border-amber-500/40';
-  return 'bg-rose-500/20 text-rose-300 border-rose-500/40';
+  const val = Number(pct || 0);
+  if (val > 75) return 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300';
+  if (val > 50) return 'bg-sky-500/10 border-sky-500/40 text-sky-300';
+  if (val > 25) return 'bg-amber-500/10 border-amber-500/40 text-amber-300';
+  return 'bg-rose-500/10 border-rose-500/40 text-rose-300';
 }
 
 function getSatisfactionBadgeClasses(rating) {
@@ -1158,13 +1160,13 @@ function renderCalendarTab() {
   const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
   const streak = calculateStreak();
 
-  let monthSum = 0, monthCount = 0;
+  let monthHolidays = 0;
   for (let d = 1; d <= daysInMonth; d++) {
     const ds = `${calYear}-${String(calMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-    if (state.history[ds] && !state.history[ds].isHoliday) { monthSum += state.history[ds].score; monthCount++; }
-    else if (ds === todayStr) { const tm = computeMetrics(ds); if (!tm.isHoliday) { monthSum += tm.score; monthCount++; } }
+    if (state.history[ds]?.isHoliday) monthHolidays++;
+    else if (ds === todayStr && computeMetrics(ds).isHoliday) monthHolidays++;
   }
-  const monthAvg = monthCount > 0 ? Math.round(monthSum / monthCount) : 0;
+  const totalLockedDays = Object.keys(state.history || {}).length;
 
   let cells = '';
   for (let i = 0; i < firstDay; i++) cells += `<div class="h-14 rounded-xl bg-slate-900/30"></div>`;
@@ -1177,9 +1179,11 @@ function renderCalendarTab() {
 
     if (isToday) {
       const tm = computeMetrics(ds);
-      cells += `<button type="button" data-cal-date="${ds}" class="cal-day h-14 rounded-xl border-2 ${tm.isHoliday ? 'border-amber-400 bg-amber-500/15' : 'border-emerald-400 bg-emerald-500/15'} flex flex-col items-center justify-center p-1"><span class="text-xs font-extrabold text-white">${d}</span><span class="text-[10px] font-bold ${tm.isHoliday ? 'text-amber-300' : 'text-emerald-300'}">${tm.isHoliday ? 'Holiday' : `${Math.round(tm.score)}%`}</span></button>`;
+      const cls = tm.isHoliday ? 'bg-amber-500/10 border-amber-500/40 text-amber-300' : getScoreBadgeClasses(tm.score);
+      cells += `<button type="button" data-cal-date="${ds}" class="cal-day h-14 rounded-xl border-2 ${cls} flex flex-col items-center justify-center p-1"><span class="text-xs font-extrabold">${d}</span><span class="text-[10px] font-bold">${tm.isHoliday ? 'Holiday' : `${Math.round(tm.score)}%`}</span></button>`;
     } else if (snap) {
-      cells += `<button type="button" data-cal-date="${ds}" class="cal-day h-14 rounded-xl border ${snap.isHoliday ? 'bg-amber-500/15 text-amber-300 border-amber-500/40' : getScoreBadgeClasses(snap.score)} flex flex-col items-center justify-center p-1"><div class="flex items-center gap-0.5"><span class="text-xs font-bold">${d}</span><span class="text-[9px]">🔒</span></div><span class="text-[10px] font-bold">${snap.isHoliday ? 'Holiday' : `${Math.round(snap.score)}%`}</span></button>`;
+      const cls = snap.isHoliday ? 'bg-amber-500/10 border-amber-500/40 text-amber-300' : getScoreBadgeClasses(snap.score);
+      cells += `<button type="button" data-cal-date="${ds}" class="cal-day h-14 rounded-xl border ${cls} flex flex-col items-center justify-center p-1"><div class="flex items-center gap-0.5"><span class="text-xs font-bold">${d}</span><span class="text-[9px]">🔒</span></div><span class="text-[10px] font-bold">${snap.isHoliday ? 'Holiday' : `${Math.round(snap.score)}%`}</span></button>`;
     } else if (isFuture) {
       cells += `<div class="h-14 rounded-xl bg-slate-900/40 border border-slate-800/40 flex flex-col items-center justify-center"><span class="text-xs font-medium text-slate-600">${d}</span></div>`;
     } else {
@@ -1198,9 +1202,10 @@ function renderCalendarTab() {
   }
 
   return `
-  <div class="grid grid-cols-2 gap-3">
-    <div class="rounded-2xl bg-slate-900 border border-slate-800 p-3.5"><p class="text-[11px] font-medium text-slate-400">Current Streak (≥80%)</p><p class="text-2xl font-extrabold text-amber-400 mt-1">${streak} <span class="text-xs font-semibold text-slate-400">days</span></p></div>
-    <div class="rounded-2xl bg-slate-900 border border-slate-800 p-3.5"><p class="text-[11px] font-medium text-slate-400">${MONTH_NAMES[calMonth]} Avg</p><p class="text-2xl font-extrabold text-emerald-400 mt-1">${monthAvg}%</p></div>
+  <div class="grid grid-cols-3 gap-2">
+    <div class="rounded-2xl bg-slate-900 border border-slate-800 p-3"><p class="text-[10px] font-medium text-slate-400 leading-tight">Current Streak</p><p class="text-xl font-extrabold text-amber-400 mt-1">${streak} <span class="text-[10px] font-semibold text-slate-400">days</span></p></div>
+    <div class="rounded-2xl bg-slate-900 border border-slate-800 p-3"><p class="text-[10px] font-medium text-slate-400 leading-tight">${MONTH_NAMES[calMonth].slice(0, 3)} Holidays</p><p class="text-xl font-extrabold text-sky-400 mt-1">${monthHolidays} <span class="text-[10px] font-semibold text-slate-400">${monthHolidays === 1 ? 'day' : 'days'}</span></p></div>
+    <div class="rounded-2xl bg-slate-900 border border-slate-800 p-3"><p class="text-[10px] font-medium text-slate-400 leading-tight">Locked Days</p><p class="text-xl font-extrabold text-emerald-400 mt-1">${totalLockedDays} <span class="text-[10px] font-semibold text-slate-400">${totalLockedDays === 1 ? 'day' : 'days'}</span></p></div>
   </div>
   <section class="rounded-3xl bg-slate-900/90 border border-slate-800 p-4">
     <div class="flex items-center justify-between mb-4">
@@ -1222,12 +1227,20 @@ function renderCalendarTab() {
 
 function renderTasksTab() {
   const sortedSlots = state.timeSlots.slice().sort((a, b) => (a.order || 99) - (b.order || 99));
+  const slotCount = state.timeSlots.length;
+  const taskCount = state.tasks.length;
   return `
   <div class="space-y-3">
     <div><h2 class="text-base font-bold text-white">Manage Time Slots & Tasks</h2><p class="text-xs text-slate-400">Saved locally instantly · Tap Sync Now to upload to cloud</p></div>
     <div class="grid grid-cols-2 gap-2.5">
-      <button type="button" id="addTimeSlotBtn" class="rounded-xl bg-slate-800 border border-slate-700 px-3 py-3 text-xs font-bold text-slate-100">+ Add Time Slot</button>
-      <button type="button" id="addTaskBtn" class="rounded-xl bg-emerald-500 px-3 py-3 text-xs font-bold text-slate-950">+ Add Task</button>
+      <div class="space-y-1">
+        <button type="button" id="addTimeSlotBtn" class="w-full rounded-xl bg-slate-800 border border-slate-700 px-3 py-3 text-xs font-bold text-slate-100">+ Add Time Slot</button>
+        <p class="text-center text-[11px] text-slate-400">${slotCount} ${slotCount === 1 ? 'Time Slot' : 'Time Slots'} available</p>
+      </div>
+      <div class="space-y-1">
+        <button type="button" id="addTaskBtn" class="w-full rounded-xl bg-emerald-500 px-3 py-3 text-xs font-bold text-slate-950">+ Add Task</button>
+        <p class="text-center text-[11px] text-slate-400">${taskCount} ${taskCount === 1 ? 'Task' : 'Tasks'} available</p>
+      </div>
     </div>
   </div>
   <div class="space-y-3">
@@ -1261,18 +1274,13 @@ function renderTasksTab() {
 }
 
 function renderBackupTab() {
-  const snapCount = Object.keys(state.history).length;
   return `
   <section class="rounded-3xl bg-slate-900 border border-slate-800 p-5 space-y-4">
     <div>
       <h2 class="text-base font-bold text-white">Cloud Account & Backup</h2>
       <p class="text-xs text-slate-400 mt-1">Signed in as <strong class="text-slate-200">${esc(currentAuthUser?.email || '')}</strong>.</p>
     </div>
-    <div class="rounded-2xl bg-amber-500/10 border border-amber-500/30 px-3.5 py-2.5 text-[11px] text-amber-200"><strong>⏰ Backup Reminder:</strong> Cloud keeps the latest ${MAX_CLOUD_HISTORY_DAYS} days of history to stay free. Export a JSON backup regularly for long-term history.</div>
-    <div class="grid grid-cols-2 gap-3 text-center">
-      <div class="rounded-2xl bg-slate-950 border border-slate-800 p-3"><p class="text-xl font-extrabold text-white">${state.tasks.length}</p><p class="text-[11px] text-slate-400">Tasks</p></div>
-      <div class="rounded-2xl bg-slate-950 border border-slate-800 p-3"><p class="text-xl font-extrabold text-emerald-400">${snapCount}</p><p class="text-[11px] text-slate-400">Locked Days</p></div>
-    </div>
+    <div class="rounded-2xl bg-amber-500/10 border border-amber-500/30 px-3.5 py-2.5 text-[11px] text-amber-200"><strong>⏰ Backup Reminder:</strong> Cloud keeps the latest ${MAX_CLOUD_HISTORY_DAYS} days of history. Export a backup regularly for long-term or entire history.</div>
     <div class="grid grid-cols-2 gap-2.5">
       <button type="button" id="exportBtn" class="w-full rounded-xl bg-emerald-500 py-3 px-2 text-xs font-bold text-slate-950">Export Backup</button>
       <label class="flex items-center justify-center w-full rounded-xl bg-slate-800 border border-slate-700 py-3 px-2 text-xs font-bold text-slate-100 cursor-pointer">Import Backup<input id="importInput" type="file" accept=".json,application/json,text/plain,*/*" class="hidden" /></label>
@@ -1292,8 +1300,11 @@ function renderBackupTab() {
       <span class="font-bold text-white tracking-wide uppercase text-[10px]">Intellectual Property & License</span>
       <span class="rounded-full bg-amber-500/15 border border-amber-500/30 px-2.5 py-0.5 text-[10px] font-bold text-amber-300">Proprietary</span>
     </div>
-    <p class="font-semibold text-slate-200">© 2026 Nilesh Kokulwar. All Rights Reserved.</p>
-    <p><strong>Day Schedule Tracker</strong> is an original software application designed and owned by <strong>Nilesh Kokulwar</strong>. Licensed strictly for authorized personal, non-commercial use. Unauthorized copying, public distribution, commercial exploitation, resale, or code modification without prior written consent is prohibited.</p>
+    <p><strong class="text-slate-200">© 2026 Nilesh Kokulwar. All Rights Reserved.</strong> Owned by Nilesh Kokulwar for personal use only. Unauthorized copying, resale, or modification is prohibited.</p>
+    <div class="pt-2 border-t border-slate-800 space-y-1">
+      <p class="font-bold text-amber-300 uppercase tracking-wide text-[10px]">Warning & Disclaimer</p>
+      <p class="text-slate-300">If you lose any data, face any unfavorable outcome, or suffer any loss or damage while using this app, you are solely responsible. The admin and intellectual property owner are not responsible for any loss or damage in any way.</p>
+    </div>
   </section>`;
 }
 
@@ -1314,7 +1325,6 @@ function renderAdminTab() {
     <div class="flex items-center justify-between gap-2">
       <div>
         <h2 class="text-base font-bold text-white">Admin Control Center</h2>
-        <p class="text-[11px] text-slate-400">On-demand refresh saves Firebase reads.</p>
       </div>
       <button type="button" id="adminRefreshBtn" class="rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-[11px] font-bold text-emerald-300 hover:border-emerald-500/50 shrink-0">↻ Refresh</button>
     </div>
@@ -1342,19 +1352,19 @@ function renderAdminTab() {
           </div>
           ${formatUserStatusBadge(u)}
         </div>
-        <div class="flex flex-wrap gap-1.5">
-          ${adminSubTab === 'pending' ? `
+        ${adminSubTab === 'pending' ? `
+          <div class="flex flex-wrap gap-1.5">
             <button type="button" data-user-action="approve" data-uid="${esc(u.id)}" class="admin-act-btn rounded-lg bg-emerald-500 px-3.5 py-1.5 text-[11px] font-bold text-slate-950">Approve</button>
             <button type="button" data-user-action="reject" data-uid="${esc(u.id)}" class="admin-act-btn rounded-lg bg-rose-500/20 border border-rose-500/40 px-3.5 py-1.5 text-[11px] font-bold text-rose-300">Reject</button>
-          ` : `
+          </div>
+        ` : (!isSelf ? `
+          <div class="flex flex-wrap gap-1.5">
             <button type="button" data-view-user="${esc(u.id)}" class="admin-view-btn rounded-lg bg-slate-800 border border-slate-700 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200">View Data</button>
-            ${!isSelf ? (
-              deactivated
-                ? `<button type="button" data-user-action="reactivate" data-uid="${esc(u.id)}" class="admin-act-btn rounded-lg bg-emerald-500 px-3 py-1.5 text-[11px] font-bold text-slate-950">Reactivate</button>`
-                : `<button type="button" data-user-action="deactivate" data-uid="${esc(u.id)}" class="admin-act-btn rounded-lg bg-rose-500/20 border border-rose-500/40 px-3 py-1.5 text-[11px] font-bold text-rose-300">Deactivate</button>`
-            ) : ''}
-          `}
-        </div>
+            ${deactivated
+              ? `<button type="button" data-user-action="reactivate" data-uid="${esc(u.id)}" class="admin-act-btn rounded-lg bg-emerald-500 px-3 py-1.5 text-[11px] font-bold text-slate-950">Reactivate</button>`
+              : `<button type="button" data-user-action="deactivate" data-uid="${esc(u.id)}" class="admin-act-btn rounded-lg bg-rose-500/20 border border-rose-500/40 px-3 py-1.5 text-[11px] font-bold text-rose-300">Deactivate</button>`}
+          </div>
+        ` : '')}
       </div>`;
     }).join('') || `<div class="rounded-2xl bg-slate-900 border border-slate-800 p-6 text-center text-xs text-slate-400">${adminLoadedOnce ? 'No users in this list.' : 'Tap ↻ Refresh to load users from cloud.'}</div>`}
   </div>`;
@@ -1392,20 +1402,127 @@ function openCleanDuplicatesModal(duplicateDocs) {
 }
 
 async function openUserReadOnlyModal(targetUid) {
+  if (!isAdminUser) return;
   const u = adminUsers.find(x => x.id === targetUid);
+  if (!u || isAdminEmail(u.email)) return;
   try {
-    const tSnap = await getDoc(doc(db, 'users', targetUid, 'data', 'tracker'));
-    const tData = tSnap.exists() ? tSnap.data() : emptyState();
-    const m = computeMetricsFromState(tData, toLocalDateStr());
-    openModal(`
-    <div class="flex items-center justify-between mb-3">
-      <div><h3 class="text-base font-bold text-white">${esc(u?.name || 'User')}</h3><p class="text-[11px] text-slate-400">${esc(u?.email || '')} · Read-Only</p></div>
-      <button type="button" id="closeModalBtn" class="h-8 w-8 rounded-lg bg-slate-800 text-slate-300">✕</button>
-    </div>
-    <div class="space-y-1.5 max-h-[50vh] overflow-y-auto">
-      ${m.items.map(i => `<div class="flex items-center justify-between rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs"><span class="${i.done ? 'line-through text-slate-500' : 'text-slate-200'}">${i.done ? '✅' : '⬜'} ${esc(i.title)}</span><span class="font-bold text-emerald-400">${i.earned}/${i.points}</span></div>`).join('') || '<p class="text-xs text-slate-500 text-center py-4">No tasks today.</p>'}
-    </div>`);
-    document.getElementById('closeModalBtn').addEventListener('click', closeModal);
+    const trackerRef = doc(db, 'users', targetUid, 'data', 'tracker');
+    const tSnap = navigator.onLine
+      ? await getDocFromServer(trackerRef).catch(() => getDoc(trackerRef))
+      : await getDoc(trackerRef);
+    const tData = tSnap.exists() ? sanitizeState(tSnap.data()) : emptyState();
+    const todayDate = new Date();
+    const todayStr = toLocalDateStr(todayDate);
+    let viewYear = todayDate.getFullYear();
+    let viewMonth = todayDate.getMonth();
+
+    function renderDayDetail(ds) {
+      const isToday = ds === todayStr;
+      const snap = isToday ? computeMetricsFromState(tData, ds) : tData.history?.[ds];
+      if (!snap) return;
+      const items = Array.isArray(snap.items) ? snap.items : [];
+      const doneCount = items.filter(i => i.done).length;
+      const score = Number(snap.score || 0);
+      const earned = +Number(snap.earned || 0).toFixed(2);
+      const total = +Number(snap.total || 0).toFixed(2);
+      const badgeCls = snap.isHoliday
+        ? 'bg-amber-500/10 border-amber-500/40 text-amber-300'
+        : getScoreBadgeClasses(score);
+
+      openModal(`
+      <div class="flex items-center justify-between gap-2 mb-3">
+        <div class="min-w-0">
+          <h3 class="text-base font-bold text-white truncate">${esc(u.name || 'User')}</h3>
+          <p class="text-[11px] text-slate-400 truncate">${esc(ds)} · ${isToday ? 'Today (Read-Only)' : '🔒 Locked Record'}</p>
+        </div>
+        <button type="button" id="closeModalBtn" class="h-8 w-8 rounded-lg bg-slate-800 text-slate-300 shrink-0">✕</button>
+      </div>
+      <div class="flex items-center justify-between gap-2 mb-3">
+        <button type="button" id="adminBackToCalBtn" class="rounded-lg bg-slate-800 border border-slate-700 px-3 py-1.5 text-[11px] font-bold text-slate-200">← Back to Calendar</button>
+        <span class="rounded-full border px-2.5 py-1 text-[11px] font-bold ${badgeCls}">${snap.isHoliday ? '🌴 Holiday' : `${Math.round(score)}% · ${earned}/${total} pts`}</span>
+      </div>
+      ${snap.isHoliday ? '<div class="rounded-xl bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-[11px] text-amber-200 mb-3">Holiday Mode was ON for this day.</div>' : `<p class="text-[11px] text-slate-400 mb-2">${doneCount}/${items.length} tasks completed</p>`}
+      <div class="space-y-1.5 max-h-[50vh] overflow-y-auto">
+        ${items.map(i => `
+          <div class="flex items-start justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2.5 text-xs">
+            <div class="min-w-0 flex-1">
+              <p class="${i.done ? 'text-slate-200' : 'text-slate-500'}">${i.done ? '✅' : '⬜'} ${esc(i.title)}</p>
+              <div class="flex flex-wrap items-center gap-1.5 mt-1">
+                ${i.slotName ? `<span class="text-[10px] text-slate-500 truncate">${esc(i.slotName)}</span>` : ''}
+                ${i.done && Number(i.rating || 0) > 0 ? `<span class="rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${getSatisfactionBadgeClasses(i.rating)}">${Math.round(Number(i.rating) * 100)}% sat.</span>` : ''}
+              </div>
+            </div>
+            <span class="font-bold text-emerald-400 shrink-0">${+Number(i.earned || 0).toFixed(2)}/${+Number(i.points || 0).toFixed(2)}</span>
+          </div>`).join('') || '<p class="text-xs text-slate-500 text-center py-4">No tasks recorded for this day.</p>'}
+      </div>`);
+
+      document.getElementById('closeModalBtn').addEventListener('click', closeModal);
+      document.getElementById('adminBackToCalBtn').addEventListener('click', renderAdminCalendar);
+    }
+
+    function renderAdminCalendar() {
+      const firstDay = new Date(viewYear, viewMonth, 1).getDay();
+      const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+      const atCurrentMonth = viewYear === todayDate.getFullYear() && viewMonth === todayDate.getMonth();
+
+      let cells = '';
+      for (let i = 0; i < firstDay; i++) cells += `<div class="h-12 rounded-xl bg-slate-950/40"></div>`;
+
+      for (let d = 1; d <= daysInMonth; d++) {
+        const ds = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        const snap = tData.history?.[ds];
+        const isToday = ds === todayStr;
+        const isFuture = ds > todayStr;
+
+        if (isToday) {
+          const tm = computeMetricsFromState(tData, ds);
+          const cls = tm.isHoliday ? 'bg-amber-500/10 border-amber-500/40 text-amber-300' : getScoreBadgeClasses(tm.score);
+          cells += `<button type="button" data-admin-cal-date="${ds}" class="admin-cal-day h-12 rounded-xl border-2 ${cls} flex flex-col items-center justify-center p-0.5"><span class="text-[11px] font-extrabold leading-none">${d}</span><span class="text-[9px] font-bold mt-0.5 leading-none">${tm.isHoliday ? 'Hol' : `${Math.round(tm.score)}%`}</span></button>`;
+        } else if (snap) {
+          const cls = snap.isHoliday ? 'bg-amber-500/10 border-amber-500/40 text-amber-300' : getScoreBadgeClasses(snap.score);
+          cells += `<button type="button" data-admin-cal-date="${ds}" class="admin-cal-day h-12 rounded-xl border ${cls} flex flex-col items-center justify-center p-0.5"><div class="flex items-center gap-0.5 leading-none"><span class="text-[11px] font-bold">${d}</span><span class="text-[8px]">🔒</span></div><span class="text-[9px] font-bold mt-0.5 leading-none">${snap.isHoliday ? 'Hol' : `${Math.round(snap.score)}%`}</span></button>`;
+        } else if (isFuture) {
+          cells += `<div class="h-12 rounded-xl bg-slate-950/40 border border-slate-800/40 flex flex-col items-center justify-center"><span class="text-[11px] font-medium text-slate-600">${d}</span></div>`;
+        } else {
+          cells += `<div class="h-12 rounded-xl bg-slate-950/60 border border-slate-800/70 flex flex-col items-center justify-center"><span class="text-[11px] font-medium text-slate-500">${d}</span><span class="text-[8px] text-slate-600">—</span></div>`;
+        }
+      }
+
+      openModal(`
+      <div class="flex items-center justify-between gap-2 mb-3">
+        <div class="min-w-0">
+          <h3 class="text-base font-bold text-white truncate">${esc(u.name || 'User')}</h3>
+          <p class="text-[11px] text-slate-400 truncate">${esc(u.email || '')} · Read-Only</p>
+        </div>
+        <button type="button" id="closeModalBtn" class="h-8 w-8 rounded-lg bg-slate-800 text-slate-300 shrink-0">✕</button>
+      </div>
+      <div class="flex items-center justify-between mb-3">
+        <button type="button" id="adminPrevMonthBtn" class="h-8 w-8 rounded-lg bg-slate-800 border border-slate-700 flex items-center justify-center text-slate-200">‹</button>
+        <h4 class="text-xs font-bold text-white">${MONTH_NAMES[viewMonth]} ${viewYear}</h4>
+        <button type="button" id="adminNextMonthBtn" class="h-8 w-8 rounded-lg bg-slate-800 border border-slate-700 flex items-center justify-center ${atCurrentMonth ? 'text-slate-600 opacity-50 cursor-not-allowed' : 'text-slate-200'}" ${atCurrentMonth ? 'disabled' : ''}>›</button>
+      </div>
+      <div class="grid grid-cols-7 gap-1 text-center mb-1.5">${DAY_NAMES.map(dn => `<div class="text-[10px] font-semibold text-slate-500">${dn}</div>`).join('')}</div>
+      <div class="grid grid-cols-7 gap-1">${cells}</div>
+      <p class="text-[11px] text-slate-400 text-center mt-3">Tap any locked day (🔒) or today to inspect tasks.</p>`);
+
+      document.getElementById('closeModalBtn').addEventListener('click', closeModal);
+      document.getElementById('adminPrevMonthBtn').addEventListener('click', () => {
+        viewMonth--;
+        if (viewMonth < 0) { viewMonth = 11; viewYear--; }
+        renderAdminCalendar();
+      });
+      document.getElementById('adminNextMonthBtn')?.addEventListener('click', () => {
+        if (atCurrentMonth) return;
+        viewMonth++;
+        if (viewMonth > 11) { viewMonth = 0; viewYear++; }
+        renderAdminCalendar();
+      });
+      document.querySelectorAll('.admin-cal-day').forEach(btn => {
+        btn.addEventListener('click', () => renderDayDetail(btn.dataset.adminCalDate));
+      });
+    }
+
+    renderAdminCalendar();
   } catch (err) {
     if (err?.code === 'resource-exhausted') setQuotaBlocked(currentAuthUser?.uid);
     showToast(err?.code === 'resource-exhausted' ? QUOTA_LIMIT_MESSAGE : 'Could not load user data');
