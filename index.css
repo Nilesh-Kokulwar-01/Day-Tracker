@@ -1,0 +1,27 @@
+:root {
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-top: env(safe-area-inset-top, 0px);
+}
+* {
+    -webkit-tap-highlight-color: transparent;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+html, body {
+    overscroll-behavior-y: contain;
+    background-color: #0b1120;
+    color: #f1f5f9;
+}
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: #0f172a; }
+::-webkit-scrollbar-thumb { background: #334155; border-radius: 999px; }
+@keyframes checkPop {
+    0% { transform: scale(0.94); }
+    100% { transform: scale(1); }
+}
+.check-pop {
+    animation: checkPop 0.14s ease-out;
+    will-change: transform;
+}
+.pb-nav { padding-bottom: calc(5.5rem + var(--safe-bottom)); }
+.bottom-nav-pad { padding-bottom: var(--safe-bottom); }
+.top-safe { padding-top: var(--safe-top); }

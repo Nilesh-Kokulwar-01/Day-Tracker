@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Day Schedule Tracker" />
+  <link id="dynamicManifest" rel="manifest" />
+  <link id="appIcon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%2310b981'/%3E%3Cstop offset='50%25' stop-color='%2306b6d4'/%3E%3Cstop offset='100%25' stop-color='%233b82f6'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='192' height='192' rx='44' fill='%230f172a'/%3E%3Crect x='34' y='44' width='124' height='114' rx='22' fill='%231e293b' stroke='url(%23g)' stroke-width='9'/%3E%3Cpath d='M34 78h124' stroke='url(%23g)' stroke-width='8' opacity='0.5'/%3E%3Cpath d='M66 30v26M126 30v26' stroke='url(%23g)' stroke-width='10' stroke-linecap='round'/%3E%3Cpath d='M68 116l20 20 38-40' fill='none' stroke='%2334d399' stroke-width='14' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%2310b981'/%3E%3Cstop offset='50%25' stop-color='%2306b6d4'/%3E%3Cstop offset='100%25' stop-color='%233b82f6'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='192' height='192' rx='44' fill='%230f172a'/%3E%3Crect x='34' y='44' width='124' height='114' rx='22' fill='%231e293b' stroke='url(%23g)' stroke-width='9'/%3E%3Cpath d='M34 78h124' stroke='url(%23g)' stroke-width='8' opacity='0.5'/%3E%3Cpath d='M66 30v26M126 30v26' stroke='url(%23g)' stroke-width='10' stroke-linecap='round'/%3E%3Cpath d='M68 116l20 20 38-40' fill='none' stroke='%2334d399' stroke-width='14' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <title>Day Schedule Tracker — Cloud Sync (© Nilesh Kokulwar)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./index.css" />
+</head>
+<body class="min-h-screen bg-slate-950 text-slate-100 antialiased selection:bg-emerald-500/30">
+
+  <!-- Main App Shell -->
+  <div class="mx-auto min-h-screen w-full max-w-2xl bg-slate-950 relative shadow-2xl border-x border-slate-800/60">
+
+    <!-- Top App Header -->
+    <header class="sticky top-0 z-30 bg-slate-950/90 backdrop-blur-md border-b border-slate-800/80 px-4 py-3 top-safe">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="h-10 w-10 rounded-xl overflow-hidden shadow-lg shadow-emerald-500/20 border border-slate-700/60 shrink-0">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" class="w-full h-full">
+              <defs>
+                <linearGradient id="hdrLogoGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#10b981"/>
+                  <stop offset="50%" stop-color="#06b6d4"/>
+                  <stop offset="100%" stop-color="#3b82f6"/>
+                </linearGradient>
+              </defs>
+              <rect width="192" height="192" rx="44" fill="#0f172a"/>
+              <rect x="34" y="44" width="124" height="114" rx="22" fill="#1e293b" stroke="url(#hdrLogoGrad)" stroke-width="9"/>
+              <path d="M34 78h124" stroke="url(#hdrLogoGrad)" stroke-width="8" opacity="0.5"/>
+              <path d="M66 30v26M126 30v26" stroke="url(#hdrLogoGrad)" stroke-width="10" stroke-linecap="round"/>
+              <path d="M68 116l20 20 38-40" fill="none" stroke="#34d399" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <div class="min-w-0">
+            <h1 class="text-base font-bold tracking-tight text-white leading-none truncate">Day Schedule Tracker</h1>
+            <p id="headerSubtitle" class="text-xs text-slate-400 mt-0.5 truncate">Loading...</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <span id="syncBadge" class="inline-flex items-center gap-1 rounded-full bg-rose-500/10 border border-rose-500/30 px-2.5 py-1 text-[11px] font-semibold text-rose-400">
+            <span id="syncDot" class="h-1.5 w-1.5 rounded-full bg-rose-500"></span>
+            <span id="syncLabel">Offline</span>
+          </span>
+          <button type="button" id="signOutBtn" class="hidden rounded-full bg-slate-800 border border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-300 hover:text-white">
+            Sign Out
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Auth / Approval / Blocked Gate -->
+    <section id="authGate" class="px-4 py-10 hidden">
+      <div class="rounded-3xl bg-slate-900 border border-slate-800 p-6 text-center space-y-4">
+        <div id="gateIcon" class="mx-auto h-14 w-14 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-2xl">🔐</div>
+        <div>
+          <h2 id="gateTitle" class="text-lg font-extrabold text-white">Sign in to Continue</h2>
+          <p id="gateMessage" class="text-xs text-slate-400 mt-1.5 leading-relaxed">
+            Sign in with your Google account. New users require Admin approval before entering the tracker.
+          </p>
+        </div>
+        <div id="gateMeta" class="hidden rounded-2xl bg-slate-950 border border-slate-800 p-3 text-xs text-slate-300"></div>
+        <div class="flex flex-col gap-2.5 pt-1">
+          <button type="button" id="googleSignInBtn" class="w-full rounded-xl bg-emerald-500 py-3 px-4 text-sm font-bold text-slate-950 hover:bg-emerald-400 active:scale-[0.99] transition-all">
+            Continue with Google
+          </button>
+          <button type="button" id="gateSignOutBtn" class="hidden w-full rounded-xl bg-slate-800 border border-slate-700 py-2.5 px-4 text-xs font-bold text-slate-200">
+            Sign Out / Switch Account
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main Scrollable Content -->
+    <main id="appContent" class="px-4 pt-4 pb-nav space-y-4 hidden"></main>
+
+    <!-- Fixed Bottom Navigation Bar -->
+    <nav id="bottomNav" class="hidden fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-2xl z-40 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 bottom-nav-pad">
+      <div id="navGrid" class="grid grid-cols-4 h-16 items-stretch">
+        <button type="button" data-tab="today" class="nav-btn flex flex-col items-center justify-center w-full h-full gap-1 text-emerald-400 transition-colors">
+          <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          <span class="text-[11px] font-semibold leading-none">Today</span>
+        </button>
+        <button type="button" data-tab="calendar" class="nav-btn flex flex-col items-center justify-center w-full h-full gap-1 text-slate-400 hover:text-slate-200 transition-colors">
+          <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+          </svg>
+          <span class="text-[11px] font-medium leading-none">Calendar</span>
+        </button>
+        <button type="button" data-tab="tasks" class="nav-btn flex flex-col items-center justify-center w-full h-full gap-1 text-slate-400 hover:text-slate-200 transition-colors">
+          <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10" />
+          </svg>
+          <span class="text-[11px] font-medium leading-none">Tasks</span>
+        </button>
+        <button type="button" data-tab="backup" class="nav-btn flex flex-col items-center justify-center w-full h-full gap-1 text-slate-400 hover:text-slate-200 transition-colors">
+          <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+          </svg>
+          <span class="text-[11px] font-medium leading-none">Backup</span>
+        </button>
+        <button type="button" id="adminNavBtn" data-tab="admin" style="display: none;" class="nav-btn flex-col items-center justify-center w-full h-full gap-1 text-slate-400 hover:text-slate-200 transition-colors">
+          <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+          </svg>
+          <span class="text-[11px] font-medium leading-none">Admin</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- Reusable Centered Modal Overlay -->
+  <div id="modalOverlay" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <div id="modalBox" class="w-full max-w-lg max-h-[88vh] overflow-y-auto rounded-3xl bg-slate-900 border border-slate-700/80 shadow-2xl p-5"></div>
+  </div>
+
+  <!-- Toast Notification (Exact 3s duration) -->
+  <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-[60] hidden max-w-[90vw] text-center rounded-2xl bg-slate-800 border border-slate-700 px-4 py-2.5 text-sm font-medium text-white shadow-xl transition-all"></div>
+
+  <script type="module" src="./index.js"></script>
+</body>
+</html>
