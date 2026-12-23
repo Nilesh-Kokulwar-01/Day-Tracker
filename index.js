@@ -233,7 +233,7 @@ function showToast(msg) {
   el.textContent = msg;
   el.classList.remove('hidden');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.add('hidden'), 5000);
+  toastTimer = setTimeout(() => el.classList.add('hidden'), 3500);
 }
 
 function setSyncBadge(online, labelOverride = null) {
@@ -565,6 +565,13 @@ function computeMetrics(dateStr) {
   return computeMetricsFromState(state, dateStr);
 }
 
+function renderModularCheckboxHtml(done, muted = false) {
+  return `
+    <div class="mt-0.5 h-5 w-5 rounded-md border-2 flex items-center justify-center shrink-0 ${done ? 'bg-emerald-500 border-emerald-500 check-pop' : (muted ? 'border-slate-700 bg-slate-900' : 'border-slate-600 bg-slate-950')}">
+      ${done ? '<svg class="w-3.5 h-3.5 text-slate-950" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>' : ''}
+    </div>`;
+}
+
 function renderSlotGroupedDayItemsHtml(items, timeSlots = [], dayTotal = 0) {
   if (!Array.isArray(items) || items.length === 0) {
     return '<p class="text-xs text-slate-500 text-center py-4">No tasks recorded for this day.</p>';
@@ -610,6 +617,12 @@ function renderSlotGroupedDayItemsHtml(items, timeSlots = [], dayTotal = 0) {
     const gDone = group.tasks.filter(t => t.done).length;
     const gTotalPts = group.tasks.reduce((s, t) => s + Number(t.points || 0), 0);
     const gEarnedPts = group.tasks.reduce((s, t) => s + (t.done ? Number(t.earned || 0) : 0), 0);
+    const gTotalImpact = computedTotal > 0
+      ? group.tasks.reduce((s, t) => s + (Number(t.points || 0) / computedTotal) * 100, 0)
+      : 0;
+    const gEarnedImpact = computedTotal > 0
+      ? group.tasks.reduce((s, t) => s + (t.done ? (Number(t.earned || 0) / computedTotal) * 100 : 0), 0)
+      : 0;
     const allDone = gDone === group.tasks.length && group.tasks.length > 0;
 
     return `
@@ -617,7 +630,7 @@ function renderSlotGroupedDayItemsHtml(items, timeSlots = [], dayTotal = 0) {
       <div class="flex items-start justify-between gap-2 px-3 py-2.5 bg-slate-800/60 border-b border-slate-800">
         <div class="flex-1 min-w-0">
           <h4 class="text-[11px] font-bold tracking-wide text-slate-100 break-words leading-snug">${esc(group.slotLabel)}</h4>
-          <p class="text-[10px] text-slate-400 mt-0.5">${gDone}/${group.tasks.length} done · ${+gEarnedPts.toFixed(2)}/${+gTotalPts.toFixed(2)} pts</p>
+          <p class="text-[10px] text-slate-400 mt-0.5">${gDone}/${group.tasks.length} done · ${+gEarnedPts.toFixed(2)}/${+gTotalPts.toFixed(2)} pts · ${gEarnedImpact.toFixed(1)}%/${gTotalImpact.toFixed(1)}% impact</p>
         </div>
         ${allDone ? '<span class="rounded-full bg-emerald-500/20 text-emerald-400 px-2 py-0.5 text-[9px] font-bold shrink-0 mt-0.5">DONE</span>' : ''}
       </div>
@@ -630,7 +643,7 @@ function renderSlotGroupedDayItemsHtml(items, timeSlots = [], dayTotal = 0) {
             : '0.0';
           return `
           <div class="flex items-start gap-2.5 px-3 py-2.5 text-xs">
-            <span class="shrink-0 mt-0.5">${i.done ? '✅' : '⬜'}</span>
+            ${renderModularCheckboxHtml(i.done, !i.done)}
             <div class="flex-1 min-w-0">
               <p class="break-words leading-snug font-medium ${i.done ? 'text-slate-200' : 'text-slate-500'}">${esc(i.title)}</p>
               <div class="flex flex-wrap items-center gap-1.5 mt-1.5">
@@ -1163,11 +1176,11 @@ function renderTodayTab() {
         <div class="mt-2.5 h-2.5 w-full rounded-full bg-slate-950/80 overflow-hidden">
           <div class="h-full rounded-full ${m.isHoliday ? 'bg-amber-500' : 'bg-gradient-to-r from-emerald-500 to-teal-400'} transition-all duration-300" style="width:${m.isHoliday ? 0 : Math.min(100, m.score)}%"></div>
         </div>
-        <div class="mt-3 flex items-center justify-between gap-2">
-          <button type="button" id="toggleHolidayBtn" class="inline-flex items-center justify-center text-center rounded-full px-3 py-1.5 text-[11px] leading-tight font-semibold border transition-colors ${m.isHoliday ? 'bg-amber-500/20 border-amber-500/50 text-amber-300' : 'bg-slate-950/60 border-slate-700 text-slate-300 hover:border-slate-500'}">
-            <span>${m.isHoliday ? '🌴 Holiday<br/>Mode ON' : 'Mark today<br/> Holiday'}</span>
+        <div class="mt-3 flex items-center justify-between gap-2.5">
+          <button type="button" id="toggleHolidayBtn" class="flex-1 inline-flex items-center justify-center text-center rounded-2xl px-4 py-2 text-[11px] leading-tight font-semibold border transition-colors ${m.isHoliday ? 'bg-amber-500/20 border-amber-500/50 text-amber-300' : 'bg-slate-950/60 border-slate-700 text-slate-300 hover:border-slate-500'}">
+            <span>${m.isHoliday ? '🌴 Holiday<br/>Mode ON' : 'Mark today<br/>Holiday'}</span>
           </button>
-          <span class="text-[11px] leading-tight text-right text-slate-500">All Progress get Saved<br/>in Calendar at Midnight</span>
+          <span class="shrink-0 text-[10.5px] leading-tight text-right text-slate-500">All Progress get Saved<br/>in Calendar at Midnight</span>
         </div>
       </div>
     </div>
@@ -1202,6 +1215,8 @@ function renderTodayTab() {
       const gDone = group.tasks.filter(t => t.done).length;
       const gTotalPts = group.tasks.reduce((s, t) => s + Number(t.points || 0), 0);
       const gEarnedPts = group.tasks.reduce((s, t) => s + (t.done ? Number(t.earned || 0) : 0), 0);
+      const gTotalImpact = m.total > 0 ? group.tasks.reduce((s, t) => s + (Number(t.points || 0) / m.total) * 100, 0) : 0;
+      const gEarnedImpact = m.total > 0 ? group.tasks.reduce((s, t) => s + (t.done ? (Number(t.earned || 0) / m.total) * 100 : 0), 0) : 0;
       const allDone = gDone === group.tasks.length && group.tasks.length > 0;
 
       html += `
@@ -1209,7 +1224,7 @@ function renderTodayTab() {
         <button type="button" data-slot-id="${esc(group.slotId)}" class="slot-toggle w-full flex items-start justify-between gap-3 px-4 py-3.5 text-left active:bg-slate-800/60 transition-colors">
           <div class="flex-1 min-w-0">
             <h3 class="text-xs font-bold tracking-wide text-slate-100 break-words leading-snug">${esc(group.slotLabel)}</h3>
-            <p class="text-[11px] text-slate-400 mt-0.5">${gDone}/${group.tasks.length} done · ${+gEarnedPts.toFixed(2)}/${+gTotalPts.toFixed(2)} pts</p>
+            <p class="text-[11px] text-slate-400 mt-0.5">${gDone}/${group.tasks.length} done · ${+gEarnedPts.toFixed(2)}/${+gTotalPts.toFixed(2)} pts · ${gEarnedImpact.toFixed(1)}%/${gTotalImpact.toFixed(1)}% impact</p>
           </div>
           <div class="flex items-center gap-2 shrink-0 pt-0.5">
             ${allDone ? '<span class="rounded-full bg-emerald-500/20 text-emerald-400 px-2 py-0.5 text-[10px] font-bold">DONE</span>' : ''}
@@ -1290,10 +1305,10 @@ function renderCalendarTab() {
   }
 
   return `
-  <div class="grid grid-cols-[1.35fr_0.95fr_0.85fr] gap-2">
-    <div class="rounded-2xl bg-slate-900 border border-slate-800 px-2.5 py-3 flex flex-col justify-between"><p class="text-[10px] font-medium text-slate-400 leading-tight whitespace-nowrap">Current Streak (≥80%)</p><p class="text-xl font-extrabold text-amber-400 mt-1">${streak} <span class="text-[10px] font-semibold text-slate-400">days</span></p></div>
-    <div class="rounded-2xl bg-slate-900 border border-slate-800 px-2.5 py-3 flex flex-col justify-between"><p class="text-[10px] font-medium text-slate-400 leading-tight whitespace-nowrap">${MONTH_NAMES[calMonth].slice(0, 3)} Holidays</p><p class="text-xl font-extrabold text-sky-400 mt-1">${monthHolidays} <span class="text-[10px] font-semibold text-slate-400">${monthHolidays === 1 ? 'day' : 'days'}</span></p></div>
-    <div class="rounded-2xl bg-slate-900 border border-slate-800 px-2.5 py-3 flex flex-col justify-between"><p class="text-[10px] font-medium text-slate-400 leading-tight whitespace-nowrap">Locked Days</p><p class="text-xl font-extrabold text-emerald-400 mt-1">${totalLockedDays} <span class="text-[10px] font-semibold text-slate-400">${totalLockedDays === 1 ? 'day' : 'days'}</span></p></div>
+  <div class="grid grid-cols-3 gap-2">
+    <div class="rounded-2xl bg-slate-900 border border-slate-800 p-2.5 flex flex-col justify-between min-w-0"><p class="text-[9.5px] font-medium text-slate-400 leading-tight whitespace-nowrap">Current Streak (≥80%)</p><p class="text-xl font-extrabold text-amber-400 mt-1">${streak} <span class="text-[10px] font-semibold text-slate-400">days</span></p></div>
+    <div class="rounded-2xl bg-slate-900 border border-slate-800 p-2.5 flex flex-col justify-between min-w-0"><p class="text-[9.5px] font-medium text-slate-400 leading-tight whitespace-nowrap">${MONTH_NAMES[calMonth].slice(0, 3)} Holidays</p><p class="text-xl font-extrabold text-sky-400 mt-1">${monthHolidays} <span class="text-[10px] font-semibold text-slate-400">${monthHolidays === 1 ? 'day' : 'days'}</span></p></div>
+    <div class="rounded-2xl bg-slate-900 border border-slate-800 p-2.5 flex flex-col justify-between min-w-0"><p class="text-[9.5px] font-medium text-slate-400 leading-tight whitespace-nowrap">Locked Days</p><p class="text-xl font-extrabold text-emerald-400 mt-1">${totalLockedDays} <span class="text-[10px] font-semibold text-slate-400">${totalLockedDays === 1 ? 'day' : 'days'}</span></p></div>
   </div>
   <section class="rounded-3xl bg-slate-900/90 border border-slate-800 p-4">
     <div class="flex items-center justify-between mb-4">
@@ -1368,7 +1383,7 @@ function renderBackupTab() {
       <h2 class="text-base font-bold text-white">Cloud Account & Backup</h2>
       <p class="text-xs text-slate-400 mt-1">Signed in as <strong class="text-slate-200">${esc(currentAuthUser?.email || '')}</strong>.</p>
     </div>
-    <div class="rounded-2xl bg-amber-500/10 border border-amber-500/30 px-3.5 py-2.5 text-[11px] text-amber-200"><strong>⏰ Backup Reminder:</strong> Cloud stores latest ${MAX_CLOUD_HISTORY_DAYS} days of data. Please export backups regularly to keep your Entire Data Safe.</div>
+    <div class="rounded-2xl bg-amber-500/10 border border-amber-500/30 px-3.5 py-2.5 text-[11px] text-amber-200"><strong>⏰ Backup Reminder:</strong> Cloud stores latest ${MAX_CLOUD_HISTORY_DAYS} days of data. Please export backups regularly to keep Entire Data Safe.</div>
     <div class="grid grid-cols-2 gap-2.5">
       <button type="button" id="exportBtn" class="w-full rounded-xl bg-emerald-500 py-3 px-2 text-xs font-bold text-slate-950">Export Backup</button>
       <label class="flex items-center justify-center w-full rounded-xl bg-slate-800 border border-slate-700 py-3 px-2 text-xs font-bold text-slate-100 cursor-pointer">Import Backup<input id="importInput" type="file" accept=".json,application/json,text/plain,*/*" class="hidden" /></label>
@@ -1378,9 +1393,9 @@ function renderBackupTab() {
 
   <section class="rounded-3xl bg-slate-900/90 border border-slate-800 p-5 space-y-2.5 text-xs text-slate-300 leading-relaxed">
     <h3 class="text-sm font-bold text-white">How Backup & Install Works</h3>
-    <p><strong class="text-emerald-400">1. Export Backup:</strong> Saves your time slots, tasks, ratings, progress, and calendar history in your internal storage.</p>
-    <p><strong class="text-emerald-400">2. Smart Import:</strong> If you already have active slots/tasks, importing adds <strong>only missing past Calendar history</strong>. If your app is <strong>completely empty</strong>, it restores everything from the backup.</p>
-    <p><strong class="text-emerald-400">3. Install on Home Screen:</strong> To add this application to your home screen, open Chrome, tap the <strong>three dots menu (⋮)</strong>, and choose <strong>Install</strong> or <strong>Create shortcut</strong>.</p>
+    <p><strong class="text-emerald-400">1. Export Backup:</strong> Saves your time slots, tasks, today's ratings, and locked calendar history as a <code>.json</code> file in your Downloads folder.</p>
+    <p><strong class="text-emerald-400">2. Smart Import:</strong> If you already have active slots/tasks, importing adds <strong>only missing Calendar history</strong>. If your app is <strong>completely empty</strong>, it restores everything from backup.</p>
+    <p><strong class="text-emerald-400">3. Install on Home Screen:</strong> In Chrome, tap the <strong>three dots menu (⋮)</strong> and choose <strong>Install app</strong> or <strong>Add to Home screen</strong>.</p>
   </section>
 
   <section class="rounded-3xl bg-gradient-to-br from-slate-900 to-slate-950 border border-slate-700/80 p-5 text-[11px] text-slate-400 leading-relaxed space-y-2 shadow-lg">
@@ -1417,7 +1432,7 @@ function renderAdminTab() {
       <button type="button" id="adminRefreshBtn" class="rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-[11px] font-bold text-emerald-300 hover:border-emerald-500/50 shrink-0">↻ Refresh</button>
     </div>
     <div class="grid grid-cols-2 gap-2">
-      <button type="button" data-admin-tab="pending" class="admin-sub-btn rounded-xl py-2.5 px-2 text-xs font-bold border ${adminSubTab === 'pending' ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-950 text-slate-300 border-slate-800'}">Pending (${pending.length})</button>
+      <button type="button" data-admin-tab="pending" class="admin-sub-btn rounded-xl py-2.5 px-2 text-xs font-bold border ${adminSubTab === 'pending' ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-950 text-slate-300 border-slate-800'}">Pending Request (${pending.length})</button>
       <button type="button" data-admin-tab="all" class="admin-sub-btn rounded-xl py-2.5 px-2 text-xs font-bold border ${adminSubTab === 'all' ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-950 text-slate-300 border-slate-800'}">All Users (${allUsers.length})</button>
     </div>
     ${duplicateDocs.length > 0 ? `
@@ -1639,7 +1654,6 @@ function openSatisfactionModal(task) {
       const after = computeMetrics(today);
       const slotItems = after.items.filter(i => i.slotId === task.slotId);
       if (slotItems.length > 0 && slotItems.every(i => i.done)) {
-        collapsedSlots[task.slotId] = true;
         showToast(`🎉 Slot Complete! ${MOTIVATION_QUOTES[Math.floor(Math.random() * MOTIVATION_QUOTES.length)]}`);
       } else {
         showToast(`Task Saved locally with ${Math.round(val * 100)}% Satisfaction`);
@@ -1727,7 +1741,7 @@ function openTaskFormModal(task = null) {
     <div><label class="block text-xs font-semibold text-slate-300 mb-1">Task Name *</label><input id="tfTitle" type="text" value="${esc(t.title)}" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white" /></div>
     <div class="grid grid-cols-2 gap-3">
       <div><label class="block text-xs font-semibold text-slate-300 mb-1">Points (Max 10) *</label><input id="tfPts" type="number" min="1" max="10" value="${initPts}" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white" /></div>
-      <div><label class="block text-xs font-semibold text-slate-300 mb-1">Schedule Rule *</label><select id="tfRec" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white"><option value="" disabled ${!recType ? 'selected' : ''}>Select rule</option><option value="daily" ${recType === 'daily' ? 'selected' : ''}>Daily</option><option value="days" ${recType === 'days' ? 'selected' : ''}>Specific Days</option><option value="interval" ${recType === 'interval' ? 'selected' : ''}>Every N Days</option></select></div>
+      <div><label class="block text-xs font-semibold text-slate-300 mb-1">Schedule Rule *</label><select id="tfRec" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white"><option value="" disabled ${!recType ? 'selected' : ''}>Select schedule rule</option><option value="daily" ${recType === 'daily' ? 'selected' : ''}>Daily</option><option value="days" ${recType === 'days' ? 'selected' : ''}>Specific Days</option><option value="interval" ${recType === 'interval' ? 'selected' : ''}>Every N Days</option></select></div>
     </div>
     <div id="tfDaysWrap" class="${recType === 'days' ? '' : 'hidden'}"><div class="grid grid-cols-7 gap-1">${DAY_NAMES.map((dn, idx) => `<label class="cursor-pointer"><input type="checkbox" name="tfDay" value="${idx}" class="sr-only peer" ${recDays.includes(idx) ? 'checked' : ''} /><div class="rounded-lg border border-slate-700 bg-slate-950 py-2 text-center text-[11px] font-bold text-slate-400 peer-checked:bg-emerald-500 peer-checked:border-emerald-400 peer-checked:text-slate-950">${dn}</div></label>`).join('')}</div></div>
     <div id="tfIntWrap" class="grid grid-cols-2 gap-3 ${recType === 'interval' ? '' : 'hidden'}"><div><label class="block text-xs text-slate-300 mb-1">Every (days)</label><input id="tfInt" type="number" min="2" max="30" value="${t.recurrence?.interval || 2}" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white" /></div><div><label class="block text-xs text-slate-300 mb-1">Start Date</label><input id="tfAnc" type="date" value="${t.recurrence?.anchor || toLocalDateStr()}" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white" /></div></div>
