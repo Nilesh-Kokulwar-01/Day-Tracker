@@ -48,6 +48,7 @@ const PENDING_KEY_PREFIX = 'dailytrack_pending_sync_';
 const LAST_SYNC_PREFIX = 'dailytrack_last_sync_';
 const LAST_LOGIN_PING_PREFIX = 'dailytrack_login_ping_';
 const QUOTA_BLOCK_PREFIX = 'dailytrack_quota_blocked_';
+const COLLAPSED_SLOTS_PREFIX = 'dailytrack_collapsed_slots_';
 const LAST_UID_KEY = 'dailytrack_last_uid';
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTH_NAMES = [
@@ -323,6 +324,25 @@ function pendingKey(userId) { return `${PENDING_KEY_PREFIX}${userId}`; }
 function lastSyncKey(userId) { return `${LAST_SYNC_PREFIX}${userId}`; }
 function loginPingKey(userId) { return `${LAST_LOGIN_PING_PREFIX}${userId}`; }
 function quotaKey(userId) { return `${QUOTA_BLOCK_PREFIX}${userId}`; }
+function collapsedSlotsKey(userId) { return `${COLLAPSED_SLOTS_PREFIX}${userId}`; }
+
+function loadCollapsedSlots(userId) {
+  if (!userId) return {};
+  try {
+    const raw = localStorage.getItem(collapsedSlotsKey(userId));
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveCollapsedSlots(userId, mapObj) {
+  if (!userId) return;
+  try {
+    localStorage.setItem(collapsedSlotsKey(userId), JSON.stringify(mapObj || {}));
+  } catch {}
+}
 
 function isQuotaBlocked(userId) {
   const today = toLocalDateStr();
@@ -563,6 +583,17 @@ function computeMetricsFromState(targetState, dateStr) {
 
 function computeMetrics(dateStr) {
   return computeMetricsFromState(state, dateStr);
+}
+
+function isSlotActiveNow(slot, nowDate = new Date()) {
+  if (!slot || !slot.label) return false;
+  const range = parseSlotRange(slot.label);
+  if (!range) return false;
+  const nowMin = nowDate.getHours() * 60 + nowDate.getMinutes();
+  if (range.endMin > range.startMin) {
+    return nowMin >= range.startMin && nowMin < range.endMin;
+  }
+  return nowMin >= range.startMin || nowMin < range.endMin;
 }
 
 function renderModularCheckboxHtml(done, muted = false) {
@@ -936,6 +967,7 @@ async function startUserListeners(user) {
 
   const hadLocalOnStart = hasLocalCache(user.uid);
   state = loadCachedState(user.uid);
+  collapsedSlots = loadCollapsedSlots(user.uid);
   lastSyncedAt = loadLastSyncedAt(user.uid);
   if (hadLocalOnStart) lockPastDays();
   isAdminUser = isAdminEmail(user.email);
@@ -1178,7 +1210,7 @@ function renderTodayTab() {
         </div>
         <div class="mt-3 flex items-center justify-between gap-2.5">
           <button type="button" id="toggleHolidayBtn" class="flex-1 inline-flex items-center justify-center text-center rounded-2xl px-4 py-2 text-[11px] leading-tight font-semibold border transition-colors ${m.isHoliday ? 'bg-amber-500/20 border-amber-500/50 text-amber-300' : 'bg-slate-950/60 border-slate-700 text-slate-300 hover:border-slate-500'}">
-            <span>${m.isHoliday ? '🌴 Holiday<br/>Mode ON' : 'Mark today<br/>Holiday'}</span>
+            <span>${m.isHoliday ? '🌴 Holiday<br/>Mode ON' : 'Mark today<br/> as Holiday'}</span>
           </button>
           <span class="shrink-0 text-[10.5px] leading-tight text-right text-slate-500">All Progress get Saved<br/>in Calendar at Midnight</span>
         </div>
@@ -1219,9 +1251,11 @@ function renderTodayTab() {
       const gEarnedImpact = m.total > 0 ? group.tasks.reduce((s, t) => s + (t.done ? (Number(t.earned || 0) / m.total) * 100 : 0), 0) : 0;
       const allDone = gDone === group.tasks.length && group.tasks.length > 0;
 
+      const slotObj = state.timeSlots.find(s => s.id === group.slotId);
+      const isActiveNow = isSlotActiveNow(slotObj);
       html += `
-      <section class="rounded-2xl bg-slate-900/90 border border-slate-800/90 overflow-hidden">
-        <button type="button" data-slot-id="${esc(group.slotId)}" class="slot-toggle w-full flex items-start justify-between gap-3 px-4 py-3.5 text-left active:bg-slate-800/60 transition-colors">
+      <section class="rounded-2xl bg-slate-900/90 border ${isActiveNow ? 'border-emerald-400/80 shadow-lg shadow-emerald-500/10' : 'border-slate-800/90'} overflow-hidden">
+        <button type="button" data-slot-id="${esc(group.slotId)}" class="slot-toggle w-full flex items-start justify-between gap-3 px-4 py-3.5 text-left ${isActiveNow ? 'bg-emerald-950/75 active:bg-emerald-900/75' : 'active:bg-slate-800/60'} transition-colors">
           <div class="flex-1 min-w-0">
             <h3 class="text-xs font-bold tracking-wide text-slate-100 break-words leading-snug">${esc(group.slotLabel)}</h3>
             <p class="text-[11px] text-slate-400 mt-0.5">${gDone}/${group.tasks.length} done · ${+gEarnedPts.toFixed(2)}/${+gTotalPts.toFixed(2)} pts · ${gEarnedImpact.toFixed(1)}%/${gTotalImpact.toFixed(1)}% impact</p>
@@ -1654,6 +1688,10 @@ function openSatisfactionModal(task) {
       const after = computeMetrics(today);
       const slotItems = after.items.filter(i => i.slotId === task.slotId);
       if (slotItems.length > 0 && slotItems.every(i => i.done)) {
+        if (task.slotId) {
+          collapsedSlots[task.slotId] = true;
+          saveCollapsedSlots(currentAuthUser?.uid, collapsedSlots);
+        }
         showToast(`🎉 Slot Complete! ${MOTIVATION_QUOTES[Math.floor(Math.random() * MOTIVATION_QUOTES.length)]}`);
       } else {
         showToast(`Task Saved locally with ${Math.round(val * 100)}% Satisfaction`);
@@ -1966,7 +2004,7 @@ function bindTabEvents() {
   });
 
   document.querySelectorAll('.filter-chip').forEach(b => b.addEventListener('click', () => { todayFilter = b.dataset.filter; render(); }));
-  document.querySelectorAll('.slot-toggle').forEach(b => b.addEventListener('click', () => { collapsedSlots[b.dataset.slotId] = !collapsedSlots[b.dataset.slotId]; render(); }));
+  document.querySelectorAll('.slot-toggle').forEach(b => b.addEventListener('click', () => { const sid = b.dataset.slotId; collapsedSlots[sid] = !collapsedSlots[sid]; saveCollapsedSlots(currentAuthUser?.uid, collapsedSlots); render(); }));
 
   document.querySelectorAll('.task-row').forEach(row => row.addEventListener('click', () => {
     const today = toLocalDateStr();
@@ -2097,6 +2135,7 @@ async function handleSignOut() {
   cleanupListeners();
   currentProfile = null;
   isAdminUser = false;
+  collapsedSlots = {};
   forcedDeactivatedNotice = false;
   await signOut(auth).catch(() => {});
   showToast('Signed out');
