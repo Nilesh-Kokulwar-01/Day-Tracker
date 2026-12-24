@@ -1,28 +1,161 @@
+/* Day Schedule Tracker — Stylesheet (Theme 1: Zen Airy Default, Theme 2: Midnight Blue) */
 :root {
-    --safe-bottom: env(safe-area-inset-bottom, 0px);
-    --safe-top: env(safe-area-inset-top, 0px);
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+
+  /* Theme 1: Zen Airy (Default) */
+  --app-bg: #eef5f9;
+  --app-surface: rgba(255, 255, 255, 0.94);
+  --app-surface-strong: #ffffff;
+  --app-border: #cbd5e1;
+  --app-text: #0f172a;
+  --app-muted: #475569;
+  --app-accent: #0284c7;
 }
+
+html[data-theme="midnight"] {
+  --app-bg: #0b1120;
+  --app-surface: #0f172a;
+  --app-surface-strong: #111827;
+  --app-border: #1e293b;
+  --app-text: #f1f5f9;
+  --app-muted: #94a3b8;
+  --app-accent: #10b981;
+}
+
 * {
-    -webkit-tap-highlight-color: transparent;
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
 }
+
 html, body {
-    overscroll-behavior-y: contain;
-    background-color: #0b1120;
-    color: #f1f5f9;
+  margin: 0;
+  padding: 0;
+  font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  background-color: var(--app-bg);
+  color: var(--app-text);
+  transition: background-color 0.25s ease, color 0.25s ease;
 }
-::-webkit-scrollbar { width: 6px; height: 6px; }
-::-webkit-scrollbar-track { background: #0f172a; }
-::-webkit-scrollbar-thumb { background: #334155; border-radius: 999px; }
+
+html[data-theme="zen"] body {
+  background: radial-gradient(circle at top left, #dceefa 0%, #eef5f9 52%, #f8fafc 100%) fixed;
+}
+
+.safe-top { padding-top: max(0.75rem, var(--safe-top)); }
+.safe-bottom { padding-bottom: var(--safe-bottom); }
+
+/* Zen Airy crisp light surfaces while keeping Midnight Blue untouched */
+html[data-theme="zen"] .bg-slate-950,
+html[data-theme="zen"] .bg-slate-950\/95,
+html[data-theme="zen"] .bg-slate-950\/80,
+html[data-theme="zen"] .bg-slate-950\/70,
+html[data-theme="zen"] .bg-slate-950\/60,
+html[data-theme="zen"] .bg-slate-950\/40 {
+  background-color: rgba(255, 255, 255, 0.85) !important;
+}
+
+html[data-theme="zen"] .bg-slate-900,
+html[data-theme="zen"] .bg-slate-900\/90,
+html[data-theme="zen"] .bg-slate-900\/80,
+html[data-theme="zen"] .bg-slate-900\/70,
+html[data-theme="zen"] .bg-slate-900\/30,
+html[data-theme="zen"] .bg-gradient-to-br.from-slate-900 {
+  background: var(--app-surface) !important;
+  backdrop-filter: blur(12px);
+}
+
+html[data-theme="zen"] .bg-slate-800,
+html[data-theme="zen"] .bg-slate-800\/60,
+html[data-theme="zen"] .bg-slate-800\/70 {
+  background-color: #e2eef6 !important;
+}
+
+html[data-theme="zen"] .border-slate-800,
+html[data-theme="zen"] .border-slate-800\/90,
+html[data-theme="zen"] .border-slate-800\/70,
+html[data-theme="zen"] .border-slate-700,
+html[data-theme="zen"] .border-slate-700\/70,
+html[data-theme="zen"] .border-slate-700\/80,
+html[data-theme="zen"] .divide-slate-800\/70 > :not([hidden]) ~ :not([hidden]),
+html[data-theme="zen"] .divide-slate-800\/80 > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--app-border) !important;
+}
+
+html[data-theme="zen"] .text-white,
+html[data-theme="zen"] .text-slate-100,
+html[data-theme="zen"] .text-slate-200 {
+  color: var(--app-text) !important;
+}
+
+html[data-theme="zen"] .text-slate-300,
+html[data-theme="zen"] .text-slate-400,
+html[data-theme="zen"] .text-slate-500 {
+  color: var(--app-muted) !important;
+}
+
+/* Fix SVG ring track & horizontal bar track in Zen Airy */
+html[data-theme="zen"] .progress-ring-track {
+  stroke: #cbd5e1 !important;
+}
+
+html[data-theme="zen"] .progress-bar-track {
+  background-color: #dbeafe !important;
+}
+
+/* Fix amber/sync contrast in Zen Airy so text is crisp and readable */
+html[data-theme="zen"] .bg-amber-500\/10,
+html[data-theme="zen"] .bg-amber-500\/15,
+html[data-theme="zen"] .bg-amber-500\/20 {
+  background-color: #fef3c7 !important;
+}
+
+html[data-theme="zen"] .text-amber-200,
+html[data-theme="zen"] .text-amber-300,
+html[data-theme="zen"] .text-amber-400 {
+  color: #92400e !important;
+}
+
+html[data-theme="zen"] .border-amber-500\/30,
+html[data-theme="zen"] .border-amber-500\/40,
+html[data-theme="zen"] .border-amber-500\/50 {
+  border-color: #f59e0b !important;
+}
+
+/* Fix active time-slot header & sub-note readability in Zen Airy */
+html[data-theme="zen"] .bg-emerald-950\/75,
+html[data-theme="zen"] .active\:bg-emerald-900\/75 {
+  background-color: #d1fae5 !important;
+}
+
+html[data-theme="zen"] .slot-toggle .text-slate-400 {
+  color: #334155 !important;
+}
+
+/* Scrollbar polish */
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.35); border-radius: 9999px; }
+
+/* Checkbox pop animation */
 @keyframes checkPop {
-    0% { transform: scale(0.94); }
-    100% { transform: scale(1); }
+  0% { transform: scale(0.8); }
+  60% { transform: scale(1.12); }
+  100% { transform: scale(1); }
 }
-.check-pop {
-    animation: checkPop 0.14s ease-out;
-    will-change: transform;
+.check-pop { animation: checkPop 0.22s ease-out; }
+
+/* Full-screen confetti paper celebration at 100% daily completion */
+@keyframes confettiFall {
+  0% { transform: translateY(-10vh) rotate(0deg); opacity: 1; }
+  100% { transform: translateY(108vh) rotate(720deg); opacity: 0.92; }
 }
-.pb-nav { padding-bottom: calc(5.5rem + var(--safe-bottom)); }
-.bottom-nav-pad { padding-bottom: var(--safe-bottom); }
-.top-safe { padding-top: var(--safe-top); }
-#nl-badge-frame { display: none; }
+.confetti-piece {
+  position: fixed;
+  top: -12px;
+  width: 9px;
+  height: 14px;
+  border-radius: 2px;
+  z-index: 80;
+  pointer-events: none;
+  animation: confettiFall linear forwards;
+}

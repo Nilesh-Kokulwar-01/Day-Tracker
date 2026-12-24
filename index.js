@@ -50,6 +50,29 @@ const LAST_LOGIN_PING_PREFIX = 'dailytrack_login_ping_';
 const QUOTA_BLOCK_PREFIX = 'dailytrack_quota_blocked_';
 const COLLAPSED_SLOTS_PREFIX = 'dailytrack_collapsed_slots_';
 const LAST_UID_KEY = 'dailytrack_last_uid';
+const THEME_KEY = 'dailytrack_theme';
+const MAX_USER_CLOUD_HISTORY_DAYS = 90;
+
+function getCurrentTheme() {
+  try {
+    const t = localStorage.getItem(THEME_KEY);
+    return ['zen', 'midnight'].includes(t) ? t : 'zen';
+  } catch {
+    return 'zen';
+  }
+}
+
+function applyTheme(theme) {
+  const valid = ['zen', 'midnight'].includes(theme) ? theme : 'zen';
+  document.documentElement.setAttribute('data-theme', valid);
+  const meta = document.getElementById('themeColorMeta');
+  if (meta) {
+    meta.setAttribute('content', valid === 'midnight' ? '#0b1120' : '#eef5f9');
+  }
+  try { localStorage.setItem(THEME_KEY, valid); } catch {}
+}
+
+applyTheme(getCurrentTheme());
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -283,10 +306,12 @@ function sanitizeState(raw) {
   }));
 }
 
-function buildCloudPayload(raw) {
+function buildCloudPayload(raw, isAdmin = false) {
   const clean = sanitizeState(raw);
+  if (isAdmin) return clean;
+  const daysKeep = Number(MAX_CLOUD_HISTORY_DAYS) > 0 ? Math.max(90, Number(MAX_CLOUD_HISTORY_DAYS)) : MAX_USER_CLOUD_HISTORY_DAYS;
   const cutoffDate = new Date();
-  cutoffDate.setDate(cutoffDate.getDate() - MAX_CLOUD_HISTORY_DAYS);
+  cutoffDate.setDate(cutoffDate.getDate() - daysKeep);
   const cutoffStr = toLocalDateStr(cutoffDate);
   const trimmedHistory = {};
   Object.keys(clean.history || {}).forEach(ds => {
@@ -302,6 +327,9 @@ let state = emptyState();
 let adminUsers = [];
 let adminLoadedOnce = false;
 let adminSubTab = 'pending';
+let adminFeedbackList = [];
+let adminFeedbackView = false;
+let feedbackFilter = 'pending';
 let authResolved = false;
 let lastSyncedAt = '';
 let forcedDeactivatedNotice = false;
@@ -527,7 +555,8 @@ function cleanupListeners() {
 
 function isTaskScheduled(task, dateStr, isHoliday) {
   if (task.enabled === false) return false;
-  const dow = parseDateStr(dateStr).getDay();
+  const dObj = parseDateStr(dateStr);
+  const dow = dObj.getDay();
   if (isHoliday) {
     if (task.skipOnHoliday) return false;
     if (task.onlyOnHoliday) return true;
@@ -543,21 +572,30 @@ function isTaskScheduled(task, dateStr, isHoliday) {
     const diff = daysBetween(anchor, dateStr);
     return ((diff % interval) + interval) % interval === 0;
   }
+  if (rec.type === 'monthday') {
+    const targetDay = Math.min(31, Math.max(1, parseInt(rec.dayOfMonth, 10) || 1));
+    const daysInMonth = new Date(dObj.getFullYear(), dObj.getMonth() + 1, 0).getDate();
+    const effectiveDay = Math.min(targetDay, daysInMonth);
+    return dObj.getDate() === effectiveDay;
+  }
   return true;
 }
 
 function getRecurrenceLabel(task) {
   const rec = task.recurrence || { type: 'daily' };
-  let label = 'Daily';
+  let label = 'Everyday';
   if (rec.type === 'days') {
     const days = (rec.days || []).slice().sort((a, b) => a - b);
-    if (days.length === 7) label = 'Daily';
+    if (days.length === 7) label = 'Everyday';
     else if (days.length === 1) label = `Every ${DAY_NAMES[days[0]]}`;
     else if (days.join(',') === '1,2,3,4,5,6') label = 'Mon–Sat';
     else if (days.join(',') === '1,2,3,4,5') label = 'Weekdays';
     else label = days.map(d => DAY_NAMES[d]).join('/');
   } else if (rec.type === 'interval') {
-    label = rec.interval === 2 ? 'Alt. Days' : `Every ${rec.interval}d`;
+    label = rec.interval === 2 ? 'Every 2 Days Gap' : `Every ${rec.interval} Days Gap`;
+  } else if (rec.type === 'monthday') {
+    const d = Math.min(31, Math.max(1, parseInt(rec.dayOfMonth, 10) || 1));
+    label = `Monthly · Day ${d}`;
   }
   return label;
 }
@@ -669,8 +707,11 @@ function renderSlotGroupedDayItemsHtml(items, timeSlots = [], dayTotal = 0) {
         ${group.tasks.map(i => {
           const pts = +Number(i.points || 0).toFixed(2);
           const earned = +Number(i.earned || 0).toFixed(2);
-          const impactPct = computedTotal > 0
+          const maxImpact = computedTotal > 0
             ? ((Number(i.points || 0) / computedTotal) * 100).toFixed(1)
+            : '0.0';
+          const earnedImpact = computedTotal > 0 && i.done
+            ? ((Number(i.earned || 0) / computedTotal) * 100).toFixed(1)
             : '0.0';
           return `
           <div class="flex items-start gap-2.5 px-3 py-2.5 text-xs">
@@ -679,7 +720,7 @@ function renderSlotGroupedDayItemsHtml(items, timeSlots = [], dayTotal = 0) {
               <p class="break-words leading-snug font-medium ${i.done ? 'text-slate-200' : 'text-slate-500'}">${esc(i.title)}</p>
               <div class="flex flex-wrap items-center gap-1.5 mt-1.5">
                 <span class="rounded-md bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-emerald-400">${earned}/${pts} pts</span>
-                <span class="rounded-md bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 text-[10px] font-bold text-sky-300">${impactPct}% impact</span>
+                <span class="rounded-md bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 text-[10px] font-bold text-sky-300">${i.done ? `${earnedImpact}%/${maxImpact}% impact` : `${maxImpact}% impact`}</span>
                 ${i.done && Number(i.rating || 0) > 0 ? `<span class="rounded-md border px-2 py-0.5 text-[10px] font-bold ${getSatisfactionBadgeClasses(i.rating)}">${Math.round(Number(i.rating) * 100)}% sat.</span>` : ''}
               </div>
             </div>
@@ -759,7 +800,7 @@ async function manualSyncNow() {
 
     await setDoc(
       doc(db, 'users', currentAuthUser.uid, 'data', 'tracker'),
-      { ...buildCloudPayload(clean), updatedAt: serverTimestamp() }
+      { ...buildCloudPayload(clean, isAdminUser), updatedAt: serverTimestamp() }
     );
     clearQuotaBlocked(currentAuthUser.uid);
     setPendingSync(currentAuthUser.uid, false);
@@ -1186,7 +1227,7 @@ function renderTodayTab() {
     <div class="flex items-center gap-4">
       <div class="relative h-24 w-24 shrink-0">
         <svg class="h-24 w-24 -rotate-90" viewBox="0 0 96 96">
-          <circle cx="48" cy="48" r="${radius}" fill="none" stroke="#1e293b" stroke-width="8" />
+          <circle class="progress-ring-track" cx="48" cy="48" r="${radius}" fill="none" stroke="#1e293b" stroke-width="8" />
           <circle cx="48" cy="48" r="${radius}" fill="none" stroke="${m.isHoliday ? '#f59e0b' : '#10b981'}" stroke-width="8"
             stroke-linecap="round" stroke-dasharray="${circ}" stroke-dashoffset="${m.isHoliday ? circ : offset}"
             class="transition-all duration-300 ease-out" />
@@ -1205,7 +1246,7 @@ function renderTodayTab() {
           <span class="font-semibold text-slate-100">${m.earned} / ${m.total} pts</span>
           · ${m.doneCount}/${m.items.length} tasks
         </p>
-        <div class="mt-2.5 h-2.5 w-full rounded-full bg-slate-950/80 overflow-hidden">
+        <div class="progress-bar-track mt-2.5 h-2.5 w-full rounded-full bg-slate-950/80 overflow-hidden">
           <div class="h-full rounded-full ${m.isHoliday ? 'bg-amber-500' : 'bg-gradient-to-r from-emerald-500 to-teal-400'} transition-all duration-300" style="width:${m.isHoliday ? 0 : Math.min(100, m.score)}%"></div>
         </div>
         <div class="mt-3 flex items-center justify-between gap-2.5">
@@ -1254,7 +1295,7 @@ function renderTodayTab() {
       const slotObj = state.timeSlots.find(s => s.id === group.slotId);
       const isActiveNow = isSlotActiveNow(slotObj);
       html += `
-      <section class="rounded-2xl bg-slate-900/90 border ${isActiveNow ? 'border-emerald-400/80 shadow-lg shadow-emerald-500/10' : 'border-slate-800/90'} overflow-hidden">
+      <section ${isActiveNow ? 'data-active-slot="true"' : ''} class="rounded-2xl bg-slate-900/90 border ${isActiveNow ? 'border-emerald-400/80 shadow-lg shadow-emerald-500/10' : 'border-slate-800/90'} overflow-hidden">
         <button type="button" data-slot-id="${esc(group.slotId)}" class="slot-toggle w-full flex items-start justify-between gap-3 px-4 py-3.5 text-left ${isActiveNow ? 'bg-emerald-950/75 active:bg-emerald-900/75' : 'active:bg-slate-800/60'} transition-colors">
           <div class="flex-1 min-w-0">
             <h3 class="text-xs font-bold tracking-wide text-slate-100 break-words leading-snug">${esc(group.slotLabel)}</h3>
@@ -1276,7 +1317,7 @@ function renderTodayTab() {
                   <p class="text-[13.5px] leading-snug font-medium break-words ${t.done ? 'text-slate-500 line-through' : 'text-slate-100'}">${esc(t.title)}</p>
                   <div class="flex flex-wrap items-center gap-1.5 mt-1.5">
                     <span class="rounded-md bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-emerald-400">${t.done ? `${t.earned}/${t.points} pts` : `+${t.points} pts`}</span>
-                    <span class="rounded-md bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 text-[10px] font-bold text-sky-300">${m.total > 0 ? `${((Number(t.points || 0) / m.total) * 100).toFixed(1)}% impact` : '0%'}</span>
+                    <span class="rounded-md bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 text-[10px] font-bold text-sky-300">${m.total > 0 ? (t.done ? `${((Number(t.earned || 0) / m.total) * 100).toFixed(1)}%/${((Number(t.points || 0) / m.total) * 100).toFixed(1)}% impact` : `${((Number(t.points || 0) / m.total) * 100).toFixed(1)}% impact`) : '0%'}</span>
                     ${t.done ? `<span class="rounded-md border px-2 py-0.5 text-[10px] font-bold ${getSatisfactionBadgeClasses(t.rating)}">${Math.round(t.rating * 100)}% sat.</span>` : ''}
                     <span class="rounded-md bg-slate-800/70 px-2 py-0.5 text-[10px] font-medium text-slate-400">${esc(getRecurrenceLabel(t))}</span>
                   </div>
@@ -1340,9 +1381,9 @@ function renderCalendarTab() {
 
   return `
   <div class="grid grid-cols-3 gap-2">
-    <div class="rounded-2xl bg-slate-900 border border-slate-800 p-2.5 flex flex-col justify-between min-w-0"><p class="text-[9.5px] font-medium text-slate-400 leading-tight whitespace-nowrap">Current Streak (≥80%)</p><p class="text-xl font-extrabold text-amber-400 mt-1">${streak} <span class="text-[10px] font-semibold text-slate-400">days</span></p></div>
-    <div class="rounded-2xl bg-slate-900 border border-slate-800 p-2.5 flex flex-col justify-between min-w-0"><p class="text-[9.5px] font-medium text-slate-400 leading-tight whitespace-nowrap">${MONTH_NAMES[calMonth].slice(0, 3)} Holidays</p><p class="text-xl font-extrabold text-sky-400 mt-1">${monthHolidays} <span class="text-[10px] font-semibold text-slate-400">${monthHolidays === 1 ? 'day' : 'days'}</span></p></div>
-    <div class="rounded-2xl bg-slate-900 border border-slate-800 p-2.5 flex flex-col justify-between min-w-0"><p class="text-[9.5px] font-medium text-slate-400 leading-tight whitespace-nowrap">Locked Days</p><p class="text-xl font-extrabold text-emerald-400 mt-1">${totalLockedDays} <span class="text-[10px] font-semibold text-slate-400">${totalLockedDays === 1 ? 'day' : 'days'}</span></p></div>
+    <div class="rounded-2xl bg-slate-900 border border-slate-800 p-2.5 flex flex-col items-center justify-center text-center min-w-0"><p class="text-[9.5px] font-medium text-slate-400 leading-tight whitespace-nowrap">Current Streak (≥80%)</p><p class="text-xl font-extrabold text-amber-400 mt-1">${streak} <span class="text-[10px] font-semibold text-slate-400">days</span></p></div>
+    <div class="rounded-2xl bg-slate-900 border border-slate-800 p-2.5 flex flex-col items-center justify-center text-center min-w-0"><p class="text-[9.5px] font-medium text-slate-400 leading-tight whitespace-nowrap">${MONTH_NAMES[calMonth].slice(0, 3)} Holidays</p><p class="text-xl font-extrabold text-sky-400 mt-1">${monthHolidays} <span class="text-[10px] font-semibold text-slate-400">days</span></p></div>
+    <div class="rounded-2xl bg-slate-900 border border-slate-800 p-2.5 flex flex-col items-center justify-center text-center min-w-0"><p class="text-[9.5px] font-medium text-slate-400 leading-tight whitespace-nowrap">Locked Days</p><p class="text-xl font-extrabold text-emerald-400 mt-1">${totalLockedDays} <span class="text-[10px] font-semibold text-slate-400">days</span></p></div>
   </div>
   <section class="rounded-3xl bg-slate-900/90 border border-slate-800 p-4">
     <div class="flex items-center justify-between mb-4">
@@ -1417,7 +1458,7 @@ function renderBackupTab() {
       <h2 class="text-base font-bold text-white">Cloud Account & Backup</h2>
       <p class="text-xs text-slate-400 mt-1">Signed in as <strong class="text-slate-200">${esc(currentAuthUser?.email || '')}</strong>.</p>
     </div>
-    <div class="rounded-2xl bg-amber-500/10 border border-amber-500/30 px-3.5 py-2.5 text-[11px] text-amber-200"><strong>⏰ Backup Reminder:</strong> Cloud stores latest ${MAX_CLOUD_HISTORY_DAYS} days of data. Please export backups regularly to keep Entire Data Safe.</div>
+    <div class="rounded-2xl bg-amber-500/10 border border-amber-500/30 px-3.5 py-2.5 text-[11px] text-amber-200"><strong>⏰ Backup Reminder:</strong> In Cloud latest 90 days of data stored. Please export backups regularly to keep Entire Data Safe.</div>
     <div class="grid grid-cols-2 gap-2.5">
       <button type="button" id="exportBtn" class="w-full rounded-xl bg-emerald-500 py-3 px-2 text-xs font-bold text-slate-950">Export Backup</button>
       <label class="flex items-center justify-center w-full rounded-xl bg-slate-800 border border-slate-700 py-3 px-2 text-xs font-bold text-slate-100 cursor-pointer">Import Backup<input id="importInput" type="file" accept=".json,application/json,text/plain,*/*" class="hidden" /></label>
@@ -1425,12 +1466,29 @@ function renderBackupTab() {
     <div class="pt-3 border-t border-slate-800"><button type="button" id="resetAllBtn" class="w-full rounded-xl bg-rose-500/10 border border-rose-500/30 py-3 text-xs font-bold text-rose-300">Clear All Local Data</button></div>
   </section>
 
+  <section class="rounded-3xl bg-slate-900/90 border border-slate-800 p-5 space-y-2.5">
+    <h3 class="text-sm font-bold text-white">App Theme</h3>
+    <div class="grid grid-cols-2 gap-2">
+      ${[
+        { id: 'zen', label: 'Daylight Veil' },
+        { id: 'midnight', label: 'Midnight Blue' }
+      ].map(th => `
+        <button type="button" data-theme-choice="${th.id}" class="theme-choice-btn rounded-xl py-2.5 px-2 text-[11px] font-bold border transition-colors ${getCurrentTheme() === th.id ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-800 text-slate-300 border-slate-700'}">${th.label}</button>
+      `).join('')}
+    </div>
+  </section>
+
   <section class="rounded-3xl bg-slate-900/90 border border-slate-800 p-5 space-y-2.5 text-xs text-slate-300 leading-relaxed">
     <h3 class="text-sm font-bold text-white">How Backup & Install Works</h3>
-    <p><strong class="text-emerald-400">1. Export Backup:</strong> Saves your time slots, tasks, today's ratings, and locked calendar history as a <code>.json</code> file in your Downloads folder.</p>
+    <p><strong class="text-emerald-400">1. Export Backup:</strong> Saves your time slots, tasks, today's Progress and calendar history in your local Storage.</p>
     <p><strong class="text-emerald-400">2. Smart Import:</strong> If you already have active slots/tasks, importing adds <strong>only missing Calendar history</strong>. If your app is <strong>completely empty</strong>, it restores everything from backup.</p>
     <p><strong class="text-emerald-400">3. Install on Home Screen:</strong> In Chrome, tap the <strong>three dots menu (⋮)</strong> and choose <strong>Install app</strong> or <strong>Add to Home screen</strong>.</p>
   </section>
+
+  ${!isAdminUser ? `
+  <section class="rounded-3xl bg-slate-900/90 border border-slate-800 p-4">
+    <button type="button" id="openFeedbackBtn" class="w-full rounded-2xl bg-sky-500/15 border border-sky-500/40 py-3 px-4 text-xs font-bold text-sky-400 hover:bg-sky-500/20 transition-colors">💬 Send Feedback / Suggestion to Admin</button>
+  </section>` : ''}
 
   <section class="rounded-3xl bg-gradient-to-br from-slate-900 to-slate-950 border border-slate-700/80 p-5 text-[11px] text-slate-400 leading-relaxed space-y-2 shadow-lg">
     <div class="flex items-center justify-between gap-2 pb-2 border-b border-slate-800">
@@ -1452,7 +1510,97 @@ function formatUserStatusBadge(u) {
   return '<span class="rounded-full bg-emerald-500/20 text-emerald-300 px-2 py-0.5 text-[10px] font-bold">ACTIVE</span>';
 }
 
+function formatJoiningDate(u, tData) {
+  if (u?.createdAt && typeof u.createdAt.toDate === 'function') {
+    return formatDateDMY(toLocalDateStr(u.createdAt.toDate()));
+  }
+  const histDates = Object.keys(tData?.history || {}).sort();
+  if (histDates.length > 0) return formatDateDMY(histDates[0]);
+  return 'N/A';
+}
+
+function renderAdminSuggestionsView() {
+  const sorted = (adminFeedbackList || []).slice().sort((a, b) => getDocTimestampMs(b) - getDocTimestampMs(a));
+  const pendingFb = sorted.filter(f => !f.reviewed);
+  const reviewedFb = sorted.filter(f => Boolean(f.reviewed));
+  const activeList = feedbackFilter === 'reviewed' ? reviewedFb : pendingFb;
+
+  return `
+  <section class="rounded-3xl bg-slate-900 border border-slate-800 p-4 space-y-3">
+    <div class="flex items-center justify-between gap-2">
+      <button type="button" id="adminBackFromSuggestionsBtn" class="rounded-xl bg-slate-800 border border-slate-700 px-3 py-1.5 text-[11px] font-bold text-slate-200">← Back to Admin</button>
+      <button type="button" id="refreshFeedbackBtn" class="rounded-xl bg-slate-800 border border-slate-700 px-3 py-1.5 text-[11px] font-bold text-emerald-400">↻ Refresh</button>
+    </div>
+    <h2 class="text-base font-bold text-white">User Suggestions & Feedback</h2>
+    <div class="grid grid-cols-2 gap-2">
+      <button type="button" data-fb-filter="pending" class="fb-filter-btn rounded-xl py-2 text-xs font-bold border ${feedbackFilter === 'pending' ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-950 text-slate-300 border-slate-800'}">Pending Review (${pendingFb.length})</button>
+      <button type="button" data-fb-filter="reviewed" class="fb-filter-btn rounded-xl py-2 text-xs font-bold border ${feedbackFilter === 'reviewed' ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-950 text-slate-300 border-slate-800'}">Reviewed (${reviewedFb.length})</button>
+    </div>
+  </section>
+  <div class="space-y-2.5">
+    ${activeList.map(f => {
+      const dt = f.createdAt?.toDate ? formatSyncTime(f.createdAt.toDate()) : (f.createdAtText || 'Just now');
+      return `
+      <div class="rounded-2xl bg-slate-900 border border-slate-800 p-4 flex items-start gap-3">
+        <input type="checkbox" data-fb-id="${esc(f.id)}" class="fb-review-chk mt-1 h-4 w-4 accent-emerald-500 cursor-pointer shrink-0" ${f.reviewed ? 'checked' : ''} />
+        <div class="flex-1 min-w-0 space-y-1">
+          <div class="flex flex-wrap items-center justify-between gap-1">
+            <p class="text-xs font-bold text-white truncate">${esc(f.name || 'User')} · <span class="font-normal text-slate-400">${esc(f.email || '')}</span></p>
+            <span class="text-[10px] text-slate-400">${esc(dt)}</span>
+          </div>
+          <p class="text-xs text-slate-300 break-words leading-relaxed">${esc(f.message || '')}</p>
+        </div>
+      </div>`;
+    }).join('') || `<div class="rounded-2xl bg-slate-900 border border-slate-800 p-6 text-center text-xs text-slate-400">No feedback in this list.</div>`}
+  </div>`;
+}
+
+async function fetchFeedbackList(showToastMsg = false) {
+  if (!isAdminUser || !navigator.onLine) return;
+  try {
+    const snap = await getDocs(collection(db, 'feedback'));
+    adminFeedbackList = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    if (currentTab === 'admin' && adminFeedbackView) render();
+    if (showToastMsg) showToast(`Loaded ${adminFeedbackList.length} feedback item(s)`);
+  } catch {
+    if (showToastMsg) showToast('Could not load feedback');
+  }
+}
+
+function openFeedbackModal() {
+  openModal(`
+  <div class="flex items-center justify-between mb-3">
+    <h3 class="text-base font-bold text-white">Send Feedback</h3>
+    <button type="button" id="closeModalBtn" class="h-8 w-8 rounded-lg bg-slate-800 text-slate-300">✕</button>
+  </div>
+  <p class="text-xs text-slate-400 mb-3">Share your suggestion or issue directly with the Admin.</p>
+  <textarea id="feedbackText" rows="4" placeholder="Type your feedback here..." class="w-full rounded-2xl bg-slate-950 border border-slate-700 p-3 text-xs text-white focus:outline-none focus:border-emerald-400 mb-3"></textarea>
+  <button type="button" id="submitFeedbackBtn" class="w-full rounded-xl bg-emerald-500 py-3 text-xs font-bold text-slate-950">Submit Feedback</button>`);
+  document.getElementById('closeModalBtn').addEventListener('click', closeModal);
+  document.getElementById('submitFeedbackBtn').addEventListener('click', async () => {
+    const msg = (document.getElementById('feedbackText').value || '').trim();
+    if (!msg) { showToast('Please type your feedback'); return; }
+    if (!navigator.onLine) { showToast('Internet required to submit feedback'); return; }
+    try {
+      await setDoc(doc(collection(db, 'feedback')), {
+        uid: currentAuthUser?.uid || '',
+        name: currentAuthUser?.displayName || currentProfile?.name || 'User',
+        email: normalizeEmail(currentAuthUser?.email),
+        message: msg,
+        reviewed: false,
+        createdAt: serverTimestamp(),
+        createdAtText: formatSyncTime(new Date())
+      });
+      closeModal();
+      showToast('Thank you! Feedback sent to Admin');
+    } catch {
+      showToast('Could not submit feedback');
+    }
+  });
+}
+
 function renderAdminTab() {
+  if (adminFeedbackView) return renderAdminSuggestionsView();
   if (adminSubTab !== 'pending' && adminSubTab !== 'all') adminSubTab = 'pending';
   const { pending, allUsers, duplicateDocs } = getAdminTabLists(adminUsers);
   const list = adminSubTab === 'pending' ? pending : allUsers;
@@ -1461,9 +1609,12 @@ function renderAdminTab() {
   <section class="rounded-3xl bg-slate-900 border border-slate-800 p-4 space-y-3">
     <div class="flex items-center justify-between gap-2">
       <div>
-        <h2 class="text-base font-bold text-white">Admin Control Center</h2>
+        <h2 class="text-base font-bold text-white">Admin Control Centre</h2>
       </div>
-      <button type="button" id="adminRefreshBtn" class="rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-[11px] font-bold text-emerald-300 hover:border-emerald-500/50 shrink-0">↻ Refresh</button>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button type="button" id="adminSuggestionsBtn" class="rounded-xl bg-sky-500/15 border border-sky-500/40 px-2.5 py-2 text-[11px] font-bold text-sky-400">📩Suggestion</button>
+        <button type="button" id="adminRefreshBtn" class="rounded-xl bg-slate-800 border border-slate-700 px-2.5 py-2 text-[11px] font-bold text-emerald-300 hover:border-emerald-500/50">↻ Refresh</button>
+      </div>
     </div>
     <div class="grid grid-cols-2 gap-2">
       <button type="button" data-admin-tab="pending" class="admin-sub-btn rounded-xl py-2.5 px-2 text-xs font-bold border ${adminSubTab === 'pending' ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-950 text-slate-300 border-slate-800'}">Pending Request (${pending.length})</button>
@@ -1496,7 +1647,7 @@ function renderAdminTab() {
           </div>
         ` : (!isSelf ? `
           <div class="flex flex-wrap gap-1.5">
-            <button type="button" data-view-user="${esc(u.id)}" class="admin-view-btn rounded-lg bg-slate-800 border border-slate-700 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200">View Data</button>
+            <button type="button" data-view-user="${esc(u.id)}" class="admin-view-btn rounded-lg bg-slate-800 border border-slate-700 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200">View Details</button>
             ${deactivated
               ? `<button type="button" data-user-action="reactivate" data-uid="${esc(u.id)}" class="admin-act-btn rounded-lg bg-emerald-500 px-3 py-1.5 text-[11px] font-bold text-slate-950">Reactivate</button>`
               : `<button type="button" data-user-action="deactivate" data-uid="${esc(u.id)}" class="admin-act-btn rounded-lg bg-rose-500/20 border border-rose-500/40 px-3 py-1.5 text-[11px] font-bold text-rose-300">Deactivate</button>`}
@@ -1619,7 +1770,8 @@ async function openUserReadOnlyModal(targetUid) {
       <div class="flex items-center justify-between gap-2 mb-3">
         <div class="min-w-0">
           <h3 class="text-base font-bold text-white truncate">${esc(u.name || 'User')}</h3>
-          <p class="text-[11px] text-slate-400 truncate">${esc(u.email || '')} · Read-Only</p>
+          <p class="text-[11px] text-slate-400 truncate">${esc(u.email || '')} · Read Only</p>
+          <p class="text-[10px] text-emerald-400 font-semibold mt-0.5">Joined: ${esc(formatJoiningDate(u, tData))}</p>
         </div>
         <button type="button" id="closeModalBtn" class="h-8 w-8 rounded-lg bg-slate-800 text-slate-300 shrink-0">✕</button>
       </div>
@@ -1656,6 +1808,36 @@ async function openUserReadOnlyModal(targetUid) {
   }
 }
 
+function scrollToActiveSlotIfAny() {
+  if (currentTab !== 'today') return;
+  const activeEl = document.querySelector('[data-active-slot="true"]');
+  if (activeEl) {
+    activeEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+}
+
+function triggerConfettiCelebration() {
+  const colors = ['#10b981', '#0ea5e9', '#f59e0b', '#f43f5e', '#8b5cf6', '#34d399'];
+  for (let i = 0; i < 75; i++) {
+    const piece = document.createElement('div');
+    piece.className = 'confetti-piece';
+    piece.style.left = `${Math.random() * 100}vw`;
+    piece.style.backgroundColor = colors[i % colors.length];
+    piece.style.animationDuration = `${2.2 + Math.random() * 2.2}s`;
+    piece.style.animationDelay = `${Math.random() * 0.5}s`;
+    document.body.appendChild(piece);
+    setTimeout(() => piece.remove(), 5000);
+  }
+  openModal(`
+  <div class="text-center py-4 space-y-3">
+    <div class="text-5xl">🏆</div>
+    <h3 class="text-lg font-extrabold text-white">100% Daily Milestone Achieved!</h3>
+    <p class="text-xs text-slate-300 leading-relaxed">Extraordinary discipline! You completed every single scheduled task today with full dedication. Believe in yourself—this consistency builds unstoppable momentum.</p>
+    <button type="button" id="closeModalBtn" class="w-full rounded-xl bg-emerald-500 py-3 text-xs font-bold text-slate-950">Keep Shining</button>
+  </div>`);
+  document.getElementById('closeModalBtn').addEventListener('click', closeModal);
+}
+
 function openSatisfactionModal(task) {
   const today = toLocalDateStr();
   const m = computeMetrics(today);
@@ -1669,7 +1851,7 @@ function openSatisfactionModal(task) {
 
   openModal(`
   <div class="flex items-center justify-between mb-3">
-    <div><h3 class="text-base font-bold text-white">How satisfied are you?</h3><p class="text-[11px] text-slate-400 mt-0.5">${esc(task.title)}</p></div>
+    <div><h3 class="text-sm font-bold text-white leading-snug">Be honest and tell yourself how satisfied are you with your efforts to complete following task</h3><p class="text-[11px] text-slate-400 mt-1">${esc(task.title)}</p></div>
     <button type="button" id="closeModalBtn" class="h-8 w-8 rounded-lg bg-slate-800 text-slate-300">✕</button>
   </div>
   <p class="text-xs text-slate-300 mb-3">Max: <strong class="text-emerald-400">${task.points} pts</strong> · Impact: <strong class="text-sky-300">${impactPct}%</strong></p>
@@ -1687,17 +1869,20 @@ function openSatisfactionModal(task) {
       closeModal();
       const after = computeMetrics(today);
       const slotItems = after.items.filter(i => i.slotId === task.slotId);
-      if (slotItems.length > 0 && slotItems.every(i => i.done)) {
+      saveState();
+      render();
+      if (after.items.length > 0 && Math.round(after.score) === 100) {
+        triggerConfettiCelebration();
+      } else if (slotItems.length > 0 && slotItems.every(i => i.done)) {
         if (task.slotId) {
           collapsedSlots[task.slotId] = true;
           saveCollapsedSlots(currentAuthUser?.uid, collapsedSlots);
         }
         showToast(`🎉 Slot Complete! ${MOTIVATION_QUOTES[Math.floor(Math.random() * MOTIVATION_QUOTES.length)]}`);
+        render();
       } else {
         showToast(`Task Saved locally with ${Math.round(val * 100)}% Satisfaction`);
       }
-      saveState();
-      render();
     });
   });
 }
@@ -1779,10 +1964,11 @@ function openTaskFormModal(task = null) {
     <div><label class="block text-xs font-semibold text-slate-300 mb-1">Task Name *</label><input id="tfTitle" type="text" value="${esc(t.title)}" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white" /></div>
     <div class="grid grid-cols-2 gap-3">
       <div><label class="block text-xs font-semibold text-slate-300 mb-1">Points (Max 10) *</label><input id="tfPts" type="number" min="1" max="10" value="${initPts}" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white" /></div>
-      <div><label class="block text-xs font-semibold text-slate-300 mb-1">Schedule Rule *</label><select id="tfRec" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white"><option value="" disabled ${!recType ? 'selected' : ''}>Select schedule rule</option><option value="daily" ${recType === 'daily' ? 'selected' : ''}>Daily</option><option value="days" ${recType === 'days' ? 'selected' : ''}>Specific Days</option><option value="interval" ${recType === 'interval' ? 'selected' : ''}>Every N Days</option></select></div>
+      <div><label class="block text-xs font-semibold text-slate-300 mb-1">Schedule Rule *</label><select id="tfRec" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white"><option value="" disabled ${!recType ? 'selected' : ''}>Select rule</option><option value="daily" ${recType === 'daily' ? 'selected' : ''}>Everyday</option><option value="days" ${recType === 'days' ? 'selected' : ''}>Specific Week Days</option><option value="interval" ${recType === 'interval' ? 'selected' : ''}>Every N Days Gap</option><option value="monthday" ${recType === 'monthday' ? 'selected' : ''}>Nth Day Specific</option></select></div>
     </div>
     <div id="tfDaysWrap" class="${recType === 'days' ? '' : 'hidden'}"><div class="grid grid-cols-7 gap-1">${DAY_NAMES.map((dn, idx) => `<label class="cursor-pointer"><input type="checkbox" name="tfDay" value="${idx}" class="sr-only peer" ${recDays.includes(idx) ? 'checked' : ''} /><div class="rounded-lg border border-slate-700 bg-slate-950 py-2 text-center text-[11px] font-bold text-slate-400 peer-checked:bg-emerald-500 peer-checked:border-emerald-400 peer-checked:text-slate-950">${dn}</div></label>`).join('')}</div></div>
     <div id="tfIntWrap" class="grid grid-cols-2 gap-3 ${recType === 'interval' ? '' : 'hidden'}"><div><label class="block text-xs text-slate-300 mb-1">Every (days)</label><input id="tfInt" type="number" min="2" max="30" value="${t.recurrence?.interval || 2}" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white" /></div><div><label class="block text-xs text-slate-300 mb-1">Start Date</label><input id="tfAnc" type="date" value="${t.recurrence?.anchor || toLocalDateStr()}" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white" /></div></div>
+    <div id="tfMonthDayWrap" class="${recType === 'monthday' ? '' : 'hidden'}"><label class="block text-xs text-slate-300 mb-1">Day of Every Month (1–31)</label><input id="tfMonthDay" type="number" min="1" max="31" value="${t.recurrence?.dayOfMonth || 1}" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white" /><p class="text-[10px] text-slate-400 mt-1">In shorter months, days 29–31 automatically run on the last valid day of that month.</p></div>
     <div class="flex gap-2 pt-2">
       ${isEdit ? '<button type="button" id="tfDelBtn" class="rounded-xl bg-rose-500/15 border border-rose-500/40 px-4 py-3 text-xs font-bold text-rose-300">Delete</button>' : ''}
       <button type="submit" class="flex-1 rounded-xl bg-emerald-500 py-3 text-sm font-bold text-slate-950">${isEdit ? 'Save Task' : 'Add Task'}</button>
@@ -1798,6 +1984,7 @@ function openTaskFormModal(task = null) {
   recSel.addEventListener('change', () => {
     document.getElementById('tfDaysWrap').classList.toggle('hidden', recSel.value !== 'days');
     document.getElementById('tfIntWrap').classList.toggle('hidden', recSel.value !== 'interval');
+    document.getElementById('tfMonthDayWrap').classList.toggle('hidden', recSel.value !== 'monthday');
   });
   document.getElementById('taskForm').addEventListener('submit', e => {
     e.preventDefault();
@@ -1822,6 +2009,7 @@ function openTaskFormModal(task = null) {
         days: rule === 'days' ? Array.from(document.querySelectorAll('input[name="tfDay"]:checked')).map(x => Number(x.value)) : [0,1,2,3,4,5,6],
         interval: Math.max(2, parseInt(document.getElementById('tfInt').value, 10) || 2),
         anchor: document.getElementById('tfAnc').value || toLocalDateStr(),
+        dayOfMonth: Math.min(31, Math.max(1, parseInt(document.getElementById('tfMonthDay')?.value, 10) || 1)),
       },
       skipOnHoliday: Boolean(t.skipOnHoliday),
       onlyOnHoliday: Boolean(t.onlyOnHoliday),
@@ -1854,7 +2042,7 @@ function openLockedSnapshotModal(ds) {
   <div class="flex items-center justify-between gap-2 mb-3">
     <div>
       <h3 class="text-base font-bold text-white">${esc(formatDateDMY(ds))}</h3>
-      <p class="text-[11px] text-amber-400 font-semibold">🔒 Locked Record</p>
+      <p class="text-[11px] text-amber-400 font-semibold">🔒 Locked Record · Read Only</p>
     </div>
     <button type="button" id="closeModalBtn" class="h-8 w-8 rounded-lg bg-slate-800 text-slate-300 shrink-0">✕</button>
   </div>
@@ -1889,7 +2077,7 @@ function openConfirmResetModal() {
 function openConfirmSignOutModal() {
   openModal(`
   <h3 class="text-base font-bold text-white mb-2">Sign Out?</h3>
-  <p class="text-xs text-slate-400 mb-4">Your saved schedule and history stay safe With Us and local cache. Do you want to sign out now?</p>
+  <p class="text-xs text-slate-300 mb-4 leading-relaxed">We'll miss you! Stepping away delays your milestones—come back soon and stay true to your purpose.</p>
   <div class="flex gap-2">
     <button type="button" id="cancelSignOutBtn" class="flex-1 rounded-xl bg-slate-800 py-3 text-xs font-bold text-slate-200">Cancel</button>
     <button type="button" id="confirmSignOutBtn" class="flex-1 rounded-xl bg-rose-500 py-3 text-xs font-bold text-white">Sign Out</button>
@@ -1988,6 +2176,23 @@ async function mergeImportedData(rawText) {
 
 function bindTabEvents() {
   document.getElementById('syncNowBtn')?.addEventListener('click', manualSyncNow);
+  document.getElementById('openFeedbackBtn')?.addEventListener('click', openFeedbackModal);
+  document.querySelectorAll('.theme-choice-btn').forEach(b => b.addEventListener('click', () => { applyTheme(b.dataset.themeChoice); render(); }));
+  document.getElementById('adminSuggestionsBtn')?.addEventListener('click', () => { adminFeedbackView = true; fetchFeedbackList(false); render(); });
+  document.getElementById('adminBackFromSuggestionsBtn')?.addEventListener('click', () => { adminFeedbackView = false; render(); });
+  document.getElementById('refreshFeedbackBtn')?.addEventListener('click', () => fetchFeedbackList(true));
+  document.querySelectorAll('.fb-filter-btn').forEach(b => b.addEventListener('click', () => { feedbackFilter = b.dataset.fbFilter; render(); }));
+  document.querySelectorAll('.fb-review-chk').forEach(chk => chk.addEventListener('change', async () => {
+    const id = chk.dataset.fbId;
+    const reviewed = Boolean(chk.checked);
+    try {
+      await updateDoc(doc(db, 'feedback', id), { reviewed });
+      adminFeedbackList = adminFeedbackList.map(f => f.id === id ? { ...f, reviewed } : f);
+      render();
+    } catch {
+      showToast('Could not update feedback status');
+    }
+  }));
   document.getElementById('adminRefreshBtn')?.addEventListener('click', () => fetchAdminUsers(true));
   document.getElementById('cleanDuplicatesBtn')?.addEventListener('click', () => {
     const { duplicateDocs } = getAdminTabLists(adminUsers);
@@ -2148,8 +2353,13 @@ document.getElementById('signOutBtn').addEventListener('click', openConfirmSignO
 document.querySelectorAll('.nav-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     currentTab = btn.dataset.tab;
+    if (currentTab !== 'admin') adminFeedbackView = false;
     render();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (currentTab === 'today') {
+      setTimeout(scrollToActiveSlotIfAny, 80);
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   });
 });
 
