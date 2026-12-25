@@ -46,6 +46,7 @@ try {
 const STORAGE_KEY_PREFIX = 'dailytrack_cloud_cache_';
 const PENDING_KEY_PREFIX = 'dailytrack_pending_sync_';
 const LAST_SYNC_PREFIX = 'dailytrack_last_sync_';
+const LAST_SYNC_MS_PREFIX = 'dailytrack_last_sync_ms_';
 const LAST_LOGIN_PING_PREFIX = 'dailytrack_login_ping_';
 const QUOTA_BLOCK_PREFIX = 'dailytrack_quota_blocked_';
 const COLLAPSED_SLOTS_PREFIX = 'dailytrack_collapsed_slots_';
@@ -143,6 +144,14 @@ function getDocTimestampMs(u) {
   if (typeof ts.seconds === 'number') return ts.seconds * 1000;
   const parsed = new Date(ts).getTime();
   return Number.isNaN(parsed) ? 0 : parsed;
+}
+
+function toMs(val) {
+  if (!val) return 0;
+  if (typeof val.toMillis === 'function') return val.toMillis();
+  if (typeof val.seconds === 'number') return val.seconds * 1000;
+  const num = Number(val);
+  return Number.isFinite(num) ? num : (new Date(val).getTime() || 0);
 }
 
 function toLocalDateStr(dateObj = new Date()) {
@@ -293,6 +302,7 @@ function emptyState() {
     dailyProgress: {},
     history: {},
     lastOpenedDate: toLocalDateStr(),
+    updatedAt: 0,
   };
 }
 
@@ -303,6 +313,7 @@ function sanitizeState(raw) {
     dailyProgress: raw?.dailyProgress && typeof raw.dailyProgress === 'object' ? raw.dailyProgress : {},
     history: raw?.history && typeof raw.history === 'object' ? raw.history : {},
     lastOpenedDate: raw?.lastOpenedDate || toLocalDateStr(),
+    updatedAt: toMs(raw?.updatedAt),
   }));
 }
 
@@ -350,6 +361,7 @@ let calMonth = new Date().getMonth();
 function cacheKey(userId) { return `${STORAGE_KEY_PREFIX}${userId}`; }
 function pendingKey(userId) { return `${PENDING_KEY_PREFIX}${userId}`; }
 function lastSyncKey(userId) { return `${LAST_SYNC_PREFIX}${userId}`; }
+function lastSyncMsKey(userId) { return `${LAST_SYNC_MS_PREFIX}${userId}`; }
 function loginPingKey(userId) { return `${LAST_LOGIN_PING_PREFIX}${userId}`; }
 function quotaKey(userId) { return `${QUOTA_BLOCK_PREFIX}${userId}`; }
 function collapsedSlotsKey(userId) { return `${COLLAPSED_SLOTS_PREFIX}${userId}`; }
@@ -413,6 +425,16 @@ function loadCachedState(userId) {
 function loadLastSyncedAt(userId) {
   try { return localStorage.getItem(lastSyncKey(userId)) || ''; }
   catch { return ''; }
+}
+
+function loadLastSyncMs(userId) {
+  try { return Number(localStorage.getItem(lastSyncMsKey(userId)) || '0'); }
+  catch { return 0; }
+}
+
+function saveLastSyncMs(userId, ms) {
+  try { localStorage.setItem(lastSyncMsKey(userId), String(Number(ms) || 0)); }
+  catch {}
 }
 
 function saveCachedState(userId, data) {
@@ -554,6 +576,7 @@ function cleanupListeners() {
 }
 
 function isTaskScheduled(task, dateStr, isHoliday) {
+  if (task.deleted) return false;
   if (task.enabled === false) return false;
   const dObj = parseDateStr(dateStr);
   const dow = dObj.getDay();
@@ -747,16 +770,18 @@ function lockPastDays() {
   });
   if (state.lastOpenedDate !== today) { state.lastOpenedDate = today; changed = true; }
   if (changed && currentAuthUser) {
+    state.updatedAt = Date.now();
     saveCachedState(currentAuthUser.uid, state);
     setPendingSync(currentAuthUser.uid, true);
   }
 }
 
 // Local-only save. Auto-sync has been completely removed.
-// Cloud upload happens ONLY when the user clicks "Sync Now" (mobile -> cloud).
+// Cloud upload happens ONLY when the user clicks "Sync Now" (device -> cloud).
 function saveState() {
   if (!currentAuthUser) return;
-  const clean = sanitizeState(state);
+  const now = Date.now();
+  const clean = sanitizeState({ ...state, updatedAt: now });
   state = clean;
   saveCachedState(currentAuthUser.uid, clean);
   setPendingSync(currentAuthUser.uid, true);
@@ -770,9 +795,57 @@ function saveState() {
   }
 }
 
-// One-way upload ONLY: pushes current device (mobile) data to Firestore.
-// Does NOT use { merge: true } so unchecked task ratings & deleted items
-// are properly removed in Firestore and never reappear.
+function mergeByIdUpdatedAt(localArr = [], cloudArr = []) {
+  const map = new Map();
+  cloudArr.forEach(item => { if (item && item.id) map.set(item.id, { ...item }); });
+  localArr.forEach(item => {
+    if (!item || !item.id) return;
+    const prev = map.get(item.id);
+    if (!prev) {
+      map.set(item.id, { ...item });
+      return;
+    }
+    const lTs = Math.max(toMs(item.updatedAt), item.deleted ? toMs(item.deletedAt) : 0);
+    const cTs = Math.max(toMs(prev.updatedAt), prev.deleted ? toMs(prev.deletedAt) : 0);
+    if (lTs > cTs) map.set(item.id, { ...item });
+    else if (cTs > lTs) map.set(item.id, { ...prev });
+    else map.set(item.id, item.deleted ? { ...item } : { ...prev });
+  });
+  return Array.from(map.values());
+}
+
+function mergeCloudAndLocalState(localSt, cloudSt) {
+  const l = sanitizeState(localSt);
+  const c = sanitizeState(cloudSt);
+  const mergedDays = { ...(c.dailyProgress || {}) };
+  Object.keys(l.dailyProgress || {}).forEach(ds => {
+    const ld = l.dailyProgress[ds];
+    const cd = mergedDays[ds];
+    if (!cd) {
+      mergedDays[ds] = ld;
+      return;
+    }
+    const mergedRatings = { ...(cd.ratings || {}), ...(ld.ratings || {}) };
+    mergedDays[ds] = {
+      ...cd,
+      ...ld,
+      ratings: mergedRatings,
+      updatedAt: Math.max(toMs(ld.updatedAt), toMs(cd.updatedAt), Date.now())
+    };
+  });
+  const mergedHistory = { ...(c.history || {}), ...(l.history || {}) };
+  return {
+    timeSlots: mergeByIdUpdatedAt(l.timeSlots, c.timeSlots).sort((a, b) => (a.order || 99) - (b.order || 99)),
+    tasks: mergeByIdUpdatedAt(l.tasks, c.tasks),
+    dailyProgress: mergedDays,
+    history: mergedHistory,
+    lastOpenedDate: l.lastOpenedDate || c.lastOpenedDate || toLocalDateStr(),
+    updatedAt: Math.max(toMs(l.updatedAt), toMs(c.updatedAt), Date.now())
+  };
+}
+
+// Upload current device data to Firestore; if cloud is newer and this device has
+// no unsynced changes, pull cloud first so a stale device cannot overwrite newer cloud data.
 async function manualSyncNow() {
   if (!currentAuthUser) {
     showToast('Not signed in');
@@ -794,17 +867,48 @@ async function manualSyncNow() {
 
   setSyncBadge(true, 'Syncing...');
   try {
-    const clean = sanitizeState(state);
-    state = clean;
-    saveCachedState(currentAuthUser.uid, clean);
+    const trackerRef = doc(db, 'users', currentAuthUser.uid, 'data', 'tracker');
+    const pending = hasPendingSync(currentAuthUser.uid);
+    const localSyncMs = loadLastSyncMs(currentAuthUser.uid);
+    let payload = sanitizeState(state);
+
+    try {
+      const snap = await getDocFromServer(trackerRef);
+      if (snap.exists()) {
+        const cloudData = snap.data();
+        const cloudMs = toMs(cloudData?.updatedAt);
+        if (!pending && cloudMs > localSyncMs) {
+          payload = sanitizeState(cloudData);
+          state = payload;
+          saveCachedState(currentAuthUser.uid, payload);
+          lockPastDays();
+          saveLastSyncMs(currentAuthUser.uid, cloudMs || Date.now());
+          recordLastSync(currentAuthUser.uid, cloudMs ? new Date(cloudMs) : new Date());
+          setSyncBadge(true, 'Online');
+          if (currentTab === 'today' || currentTab === 'backup') render();
+          showToast('Synced latest data from cloud');
+          return;
+        }
+        if (pending && cloudMs > localSyncMs) {
+          payload = mergeCloudAndLocalState(payload, cloudData);
+        }
+      }
+    } catch {}
+
+    const nowDate = new Date();
+    const nowMs = nowDate.getTime();
+    payload = sanitizeState({ ...payload, updatedAt: nowMs });
+    state = payload;
+    saveCachedState(currentAuthUser.uid, payload);
 
     await setDoc(
-      doc(db, 'users', currentAuthUser.uid, 'data', 'tracker'),
-      { ...buildCloudPayload(clean, isAdminUser), updatedAt: serverTimestamp() }
+      trackerRef,
+      { ...buildCloudPayload(payload, isAdminUser), updatedAt: serverTimestamp() }
     );
     clearQuotaBlocked(currentAuthUser.uid);
     setPendingSync(currentAuthUser.uid, false);
-    recordLastSync(currentAuthUser.uid, new Date());
+    saveLastSyncMs(currentAuthUser.uid, nowMs);
+    recordLastSync(currentAuthUser.uid, nowDate);
     setSyncBadge(true, 'Online');
     if (currentTab === 'today' || currentTab === 'backup') render();
     showToast('Uploaded to cloud successfully');
@@ -823,26 +927,46 @@ async function manualSyncNow() {
   }
 }
 
-// Runs once ONLY on a brand-new device/browser with no local cache yet.
-// Never overwrites existing local mobile data.
+// Smart login/open sync:
+// - If no local unsynced changes and cloud is newer (or no local cache), pull cloud.
+// - If local has offline edits AND cloud also changed, auto-merge per item/day and push.
 async function pullCloudOnceIfNoLocalCache(user, mySessionId) {
-  if (initialCloudPullDone || hasLocalCache(user.uid) || hasPendingSync(user.uid)) {
-    initialCloudPullDone = true;
-    return;
-  }
+  if (initialCloudPullDone) return;
   initialCloudPullDone = true;
   if (!navigator.onLine || isQuotaBlocked(user.uid)) return;
   try {
     const trackerRef = doc(db, 'users', user.uid, 'data', 'tracker');
     const tSnap = await getDocFromServer(trackerRef);
     if (mySessionId !== listenerSessionId || currentAuthUser?.uid !== user.uid) return;
-    if (tSnap.exists() && !hasPendingSync(user.uid) && !hasLocalCache(user.uid)) {
-      const serverUpdated = tSnap.data()?.updatedAt?.toDate ? tSnap.data().updatedAt.toDate() : new Date();
-      state = sanitizeState(tSnap.data());
+    if (!tSnap.exists()) return;
+
+    const cloudData = tSnap.data();
+    const cloudMs = toMs(cloudData?.updatedAt);
+    const localSyncMs = loadLastSyncMs(user.uid);
+    const pending = hasPendingSync(user.uid);
+
+    if (!pending && (!hasLocalCache(user.uid) || cloudMs > localSyncMs)) {
+      state = sanitizeState(cloudData);
       saveCachedState(user.uid, state);
       lockPastDays();
-      recordLastSync(user.uid, serverUpdated);
+      saveLastSyncMs(user.uid, cloudMs || Date.now());
+      recordLastSync(user.uid, cloudMs ? new Date(cloudMs) : new Date());
       if (document.getElementById('modalOverlay').classList.contains('hidden')) render();
+      return;
+    }
+
+    if (pending && cloudMs > localSyncMs) {
+      const merged = mergeCloudAndLocalState(state, cloudData);
+      state = merged;
+      saveCachedState(user.uid, state);
+      lockPastDays();
+      await setDoc(trackerRef, { ...buildCloudPayload(state, isAdminUser), updatedAt: serverTimestamp() });
+      setPendingSync(user.uid, false);
+      const nowMs = Date.now();
+      saveLastSyncMs(user.uid, nowMs);
+      recordLastSync(user.uid, new Date(nowMs));
+      if (document.getElementById('modalOverlay').classList.contains('hidden')) render();
+      showToast('Offline & cloud changes merged');
     }
   } catch (err) {
     if (err?.code === 'resource-exhausted') setQuotaBlocked(user.uid);
@@ -951,7 +1075,6 @@ async function handleVerifiedProfile(user, profileData, mySessionId) {
     return;
   }
 
-  // User is Approved or Admin
   forcedDeactivatedNotice = false;
   if (navigator.onLine && shouldPingLogin(user.uid)) {
     markLoginPinged(user.uid);
@@ -1032,8 +1155,6 @@ async function startUserListeners(user) {
 
   const userRef = doc(db, 'users', user.uid);
 
-  // Step 1: Always verify status directly from the Firestore SERVER when online.
-  // This prevents stale IndexedDB cache (status: "deactivated") from blocking a reactivated user.
   if (navigator.onLine) {
     showAuthGate({
       title: 'Checking account...',
@@ -1062,11 +1183,9 @@ async function startUserListeners(user) {
         }
         return;
       }
-      // If server fetch briefly failed, let onSnapshot resolve with server data below (ignoring stale cache kicks).
       setSyncBadge(false, 'Offline');
     }
   } else {
-    // Offline launch: read cached profile so approved users can keep tracking offline
     try {
       const cachedSnap = await getDoc(userRef);
       if (mySessionId !== listenerSessionId || currentAuthUser?.uid !== user.uid) return;
@@ -1099,19 +1218,12 @@ async function startUserListeners(user) {
 
   if (mySessionId !== listenerSessionId || currentAuthUser?.uid !== user.uid) return;
 
-  // Step 2: Live listener ONLY on /users/{uid} (for instant deactivation / approval / silent reject).
-  // Stale cache snapshots are strictly ignored while online so reactivated users never get kicked out.
   unsubProfile = onSnapshot(userRef, { includeMetadataChanges: true }, async (snap) => {
     if (mySessionId !== listenerSessionId || currentAuthUser?.uid !== user.uid) return;
-
-    // Never trust stale local cache for deactivation or deletion when online.
     if (snap.metadata.fromCache && navigator.onLine) return;
 
     if (!snap.exists()) {
       if (sessionHadProfile) {
-        // Admin rejected (deleted) the pending request while this screen was open:
-        // silently sign out back to the normal Sign-In screen (no rejection message).
-        // Next time the user clicks Continue with Google, a fresh request is created.
         forcedDeactivatedNotice = false;
         cleanupListeners();
         currentProfile = null;
@@ -1404,9 +1516,10 @@ function renderCalendarTab() {
 }
 
 function renderTasksTab() {
-  const sortedSlots = state.timeSlots.slice().sort((a, b) => (a.order || 99) - (b.order || 99));
-  const slotCount = state.timeSlots.length;
-  const taskCount = state.tasks.length;
+  const sortedSlots = state.timeSlots.filter(s => !s.deleted).slice().sort((a, b) => (a.order || 99) - (b.order || 99));
+  const activeTasks = state.tasks.filter(t => !t.deleted);
+  const slotCount = sortedSlots.length;
+  const taskCount = activeTasks.length;
   return `
   <div class="space-y-3">
     <div><h2 class="text-base font-bold text-white">Manage Time Slots & Tasks</h2><p class="text-xs text-slate-400">Saved locally instantly · Tap Sync Now to upload to cloud</p></div>
@@ -1423,7 +1536,7 @@ function renderTasksTab() {
   </div>
   <div class="space-y-3">
     ${sortedSlots.length === 0 ? `<div class="rounded-3xl bg-slate-900/70 border border-slate-800 p-8 text-center"><p class="text-sm font-medium text-slate-300">Your tracker is blank and ready!</p></div>` : sortedSlots.map(s => {
-      const slotTasks = state.tasks.filter(t => t.slotId === s.id);
+      const slotTasks = activeTasks.filter(t => t.slotId === s.id);
       return `
       <section class="rounded-2xl bg-slate-900 border border-slate-800 overflow-hidden">
         <div class="flex items-start justify-between gap-2 px-4 py-2.5 bg-slate-800/60 border-b border-slate-800">
@@ -1612,7 +1725,7 @@ function renderAdminTab() {
         <h2 class="text-base font-bold text-white">Admin Control Centre</h2>
       </div>
       <div class="flex items-center gap-1.5 shrink-0">
-        <button type="button" id="adminSuggestionsBtn" class="rounded-xl bg-sky-500/15 border border-sky-500/40 px-2.5 py-2 text-[11px] font-bold text-sky-400">📩Suggestion</button>
+        <button type="button" id="adminSuggestionsBtn" class="rounded-xl bg-sky-500/15 border border-sky-500/40 px-2.5 py-2 text-[11px] font-bold text-sky-400">Suggestion</button>
         <button type="button" id="adminRefreshBtn" class="rounded-xl bg-slate-800 border border-slate-700 px-2.5 py-2 text-[11px] font-bold text-emerald-300 hover:border-emerald-500/50">↻ Refresh</button>
       </div>
     </div>
@@ -1856,15 +1969,18 @@ function openSatisfactionModal(task) {
   </div>
   <p class="text-xs text-slate-300 mb-3">Max: <strong class="text-emerald-400">${task.points} pts</strong> · Impact: <strong class="text-sky-300">${impactPct}%</strong></p>
   <div class="grid grid-cols-1 gap-2">
-    ${options.map(opt => `<button type="button" data-sat-val="${opt.val}" class="sat-opt-btn w-full flex items-center justify-between gap-3 rounded-2xl border ${opt.color} px-4 py-3 text-left"><div><div class="text-sm font-extrabold">${opt.pct}% Satisfied</div><div class="text-[11px] opacity-90 mt-0.5">${opt.label}</div></div><div class="text-sm font-extrabold shrink-0">+${+(Number(task.points || 0) * opt.val).toFixed(2)} pts</div></button>`).join('')}
+    ${options.map(opt => `<button type="button" data-sat-val="${opt.val}" class="sat-opt-btn w-full flex items-center justify-between gap-3 rounded-2xl border ${opt.color} px-4 py-3 text-left"><div><div class="text-sm font-extrabold">${opt.pct}% Satisfied</div><div class="text-[11px] opacity-95 mt-0.5">${opt.label}</div></div><div class="text-sm font-extrabold shrink-0">+${+(Number(task.points || 0) * opt.val).toFixed(2)} pts</div></button>`).join('')}
   </div>`);
 
   document.getElementById('closeModalBtn').addEventListener('click', closeModal);
   document.querySelectorAll('.sat-opt-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const val = Number(btn.dataset.satVal);
-      if (!state.dailyProgress[today]) state.dailyProgress[today] = { isHoliday: false, ratings: {} };
+      const now = Date.now();
+      if (!state.dailyProgress[today]) state.dailyProgress[today] = { isHoliday: false, ratings: {}, updatedAt: now };
       state.dailyProgress[today].ratings[task.id] = val;
+      state.dailyProgress[today].updatedAt = now;
+      state.tasks = state.tasks.map(t => t.id === task.id ? { ...t, updatedAt: now } : t);
 
       closeModal();
       const after = computeMetrics(today);
@@ -1917,14 +2033,15 @@ function openTimeSlotFormModal(slotObj = null) {
     const cat = document.getElementById('tsCat').value.trim();
     const err = document.getElementById('tsErr');
     if (eMin <= sMin) { err.textContent = 'End time must be after start time.'; err.classList.remove('hidden'); return; }
-    const conflict = state.timeSlots.find(x => !(isEdit && x.id === s.id) && (() => { const r = parseSlotRange(x.label); return r && isTimeRangeOverlapping(sMin, eMin, r.startMin, r.endMin); })());
+    const conflict = state.timeSlots.find(x => !x.deleted && !(isEdit && x.id === s.id) && (() => { const r = parseSlotRange(x.label); return r && isTimeRangeOverlapping(sMin, eMin, r.startMin, r.endMin); })());
     if (conflict) { err.textContent = `Overlaps with "${conflict.label}".`; err.classList.remove('hidden'); return; }
     const label = `${format24To12(startVal)} – ${format24To12(endVal)}`;
+    const now = Date.now();
     if (isEdit) {
       const idx = state.timeSlots.findIndex(x => x.id === s.id);
-      if (idx !== -1) state.timeSlots[idx] = { ...s, label, category: cat, order: sMin };
+      if (idx !== -1) state.timeSlots[idx] = { ...s, label, category: cat, order: sMin, updatedAt: now };
     } else {
-      state.timeSlots.push({ id: s.id, label, category: cat, order: sMin });
+      state.timeSlots.push({ id: s.id, label, category: cat, order: sMin, updatedAt: now });
     }
     state.timeSlots.sort((a, b) => (a.order || 99) - (b.order || 99));
     closeModal();
@@ -1934,8 +2051,9 @@ function openTimeSlotFormModal(slotObj = null) {
   });
   if (isEdit) {
     document.getElementById('tsDelBtn').addEventListener('click', () => {
-      state.timeSlots = state.timeSlots.filter(x => x.id !== s.id);
-      state.tasks = state.tasks.filter(t => t.slotId !== s.id);
+      const now = Date.now();
+      state.timeSlots = state.timeSlots.map(x => x.id === s.id ? { ...x, deleted: true, deletedAt: now, updatedAt: now } : x);
+      state.tasks = state.tasks.map(t => t.slotId === s.id ? { ...t, deleted: true, deletedAt: now, updatedAt: now } : t);
       closeModal();
       showToast('Time slot deleted');
       saveState();
@@ -1945,7 +2063,8 @@ function openTimeSlotFormModal(slotObj = null) {
 }
 
 function openTaskFormModal(task = null) {
-  if (state.timeSlots.length === 0) { showToast('Create a Time Slot first!'); return; }
+  const activeSlots = state.timeSlots.filter(s => !s.deleted);
+  if (activeSlots.length === 0) { showToast('Create a Time Slot first!'); return; }
   const isEdit = Boolean(task);
   const t = task || {
     id: uid('task'), title: '', slotId: '', points: '', enabled: true,
@@ -1960,7 +2079,7 @@ function openTaskFormModal(task = null) {
   <div class="flex items-center justify-between mb-4"><h3 class="text-base font-bold text-white">${isEdit ? 'Edit Task' : 'New Task'}</h3><button type="button" id="closeModalBtn" class="h-8 w-8 rounded-lg bg-slate-800 text-slate-300">✕</button></div>
   <form id="taskForm" novalidate class="space-y-3.5">
     <div id="tfErr" class="hidden rounded-xl bg-rose-500/15 border border-rose-500/40 px-3 py-2 text-xs font-medium text-rose-300"></div>
-    <div><label class="block text-xs font-semibold text-slate-300 mb-1">Time Slot *</label><select id="tfSlot" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white"><option value="" disabled ${!t.slotId ? 'selected' : ''}>Select the required time slot</option>${state.timeSlots.map(s => `<option value="${esc(s.id)}" ${t.slotId === s.id ? 'selected' : ''}>${esc(s.label)} — ${esc(s.category)}</option>`).join('')}</select></div>
+    <div><label class="block text-xs font-semibold text-slate-300 mb-1">Time Slot *</label><select id="tfSlot" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white"><option value="" disabled ${!t.slotId ? 'selected' : ''}>Select the required time slot</option>${activeSlots.map(s => `<option value="${esc(s.id)}" ${t.slotId === s.id ? 'selected' : ''}>${esc(s.label)} — ${esc(s.category)}</option>`).join('')}</select></div>
     <div><label class="block text-xs font-semibold text-slate-300 mb-1">Task Name *</label><input id="tfTitle" type="text" value="${esc(t.title)}" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white" /></div>
     <div class="grid grid-cols-2 gap-3">
       <div><label class="block text-xs font-semibold text-slate-300 mb-1">Points (Max 10) *</label><input id="tfPts" type="number" min="1" max="10" value="${initPts}" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white" /></div>
@@ -2002,8 +2121,10 @@ function openTaskFormModal(task = null) {
 
     const points = Math.min(10, Math.max(1, rawPts));
     const slot = state.timeSlots.find(s => s.id === slotId);
+    const now = Date.now();
     const updated = {
       ...t, title, slotId, slotName: slot ? `${slot.label} — ${slot.category}` : '', points,
+      deleted: false, deletedAt: null, updatedAt: now,
       recurrence: {
         type: rule,
         days: rule === 'days' ? Array.from(document.querySelectorAll('input[name="tfDay"]:checked')).map(x => Number(x.value)) : [0,1,2,3,4,5,6],
@@ -2024,7 +2145,8 @@ function openTaskFormModal(task = null) {
   });
   if (isEdit) {
     document.getElementById('tfDelBtn').addEventListener('click', () => {
-      state.tasks = state.tasks.filter(x => x.id !== t.id);
+      const now = Date.now();
+      state.tasks = state.tasks.map(x => x.id === t.id ? { ...x, deleted: true, deletedAt: now, updatedAt: now } : x);
       closeModal();
       showToast('Task deleted');
       saveState();
@@ -2201,8 +2323,10 @@ function bindTabEvents() {
 
   document.getElementById('toggleHolidayBtn')?.addEventListener('click', () => {
     const today = toLocalDateStr();
-    if (!state.dailyProgress[today]) state.dailyProgress[today] = { isHoliday: false, ratings: {} };
+    const now = Date.now();
+    if (!state.dailyProgress[today]) state.dailyProgress[today] = { isHoliday: false, ratings: {}, updatedAt: now };
     state.dailyProgress[today].isHoliday = !state.dailyProgress[today].isHoliday;
+    state.dailyProgress[today].updatedAt = now;
     showToast(state.dailyProgress[today].isHoliday ? 'Holiday Mode ON' : 'Holiday Mode OFF');
     saveState();
     render();
@@ -2220,7 +2344,10 @@ function bindTabEvents() {
       const task = state.tasks.find(t => t.id === taskId);
       if (task) openSatisfactionModal(task);
     } else {
+      const now = Date.now();
       delete state.dailyProgress[today].ratings[taskId];
+      state.dailyProgress[today].updatedAt = now;
+      state.tasks = state.tasks.map(t => t.id === taskId ? { ...t, updatedAt: now } : t);
       saveState();
       render();
     }
@@ -2240,7 +2367,7 @@ function bindTabEvents() {
   document.getElementById('addTaskBtn')?.addEventListener('click', () => openTaskFormModal(null));
   document.querySelectorAll('.edit-slot-btn').forEach(b => b.addEventListener('click', () => { const s = state.timeSlots.find(x => x.id === b.dataset.editSlot); if (s) openTimeSlotFormModal(s); }));
   document.querySelectorAll('.edit-task-btn').forEach(b => b.addEventListener('click', () => { const t = state.tasks.find(x => x.id === b.dataset.editTask); if (t) openTaskFormModal(t); }));
-  document.querySelectorAll('.toggle-task-btn').forEach(b => b.addEventListener('click', () => { const t = state.tasks.find(x => x.id === b.dataset.toggleTask); if (t) { t.enabled = t.enabled === false; saveState(); render(); } }));
+  document.querySelectorAll('.toggle-task-btn').forEach(b => b.addEventListener('click', () => { const t = state.tasks.find(x => x.id === b.dataset.toggleTask); if (t) { t.enabled = t.enabled === false; t.updatedAt = Date.now(); saveState(); render(); } }));
 
   document.getElementById('exportBtn')?.addEventListener('click', () => {
     const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
@@ -2283,7 +2410,6 @@ function bindTabEvents() {
       if (action === 'approve' || action === 'reactivate') {
         await updateDoc(ref, { status: 'approved', disabledUntil: null, deactivatedAt: null });
         const removedIds = new Set();
-        // Clean up any duplicate pending records sharing this exact email
         if (targetEmailNorm) {
           const dupes = adminUsers.filter(
             u => u.id !== targetUid && normalizeEmail(u.email) === targetEmailNorm && u.status === 'pending'
@@ -2302,7 +2428,6 @@ function bindTabEvents() {
       } else if (action === 'reject') {
         await deleteDoc(ref);
         const removedIds = new Set([targetUid]);
-        // Also remove any extra duplicate pending docs for this same email (never touch approved docs)
         if (targetEmailNorm) {
           const otherPending = adminUsers.filter(
             u => u.id !== targetUid && normalizeEmail(u.email) === targetEmailNorm && u.status === 'pending'

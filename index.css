@@ -121,6 +121,28 @@ html[data-theme="zen"] .border-amber-500\/50 {
   border-color: #f59e0b !important;
 }
 
+/* High-contrast parity for 25%, 50%, 75%, 100% satisfaction options in Zen Airy */
+html[data-theme="zen"] .sat-opt-btn[data-sat-val="0.25"] {
+  background-color: #fee2e2 !important;
+  border-color: #ef4444 !important;
+  color: #991b1b !important;
+}
+html[data-theme="zen"] .sat-opt-btn[data-sat-val="0.5"] {
+  background-color: #fef3c7 !important;
+  border-color: #f59e0b !important;
+  color: #92400e !important;
+}
+html[data-theme="zen"] .sat-opt-btn[data-sat-val="0.75"] {
+  background-color: #e0f2fe !important;
+  border-color: #0ea5e9 !important;
+  color: #075985 !important;
+}
+html[data-theme="zen"] .sat-opt-btn[data-sat-val="1"] {
+  background-color: #d1fae5 !important;
+  border-color: #10b981 !important;
+  color: #065f46 !important;
+}
+
 /* Fix active time-slot header & sub-note readability in Zen Airy */
 html[data-theme="zen"] .bg-emerald-950\/75,
 html[data-theme="zen"] .active\:bg-emerald-900\/75 {
