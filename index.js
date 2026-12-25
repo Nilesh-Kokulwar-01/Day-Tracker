@@ -634,10 +634,10 @@ function isTaskScheduled(task, dateStr, isHoliday) {
 
 function getRecurrenceLabel(task) {
   const rec = task.recurrence || { type: 'daily' };
-  let label = 'Everyday';
+  let label = 'Daily';
   if (rec.type === 'days') {
     const days = (rec.days || []).slice().sort((a, b) => a - b);
-    if (days.length === 7) label = 'Everyday';
+    if (days.length === 7) label = 'Daily';
     else if (days.length === 1) label = `Every ${DAY_NAMES[days[0]]}`;
     else if (days.join(',') === '1,2,3,4,5,6') label = 'Mon–Sat';
     else if (days.join(',') === '1,2,3,4,5') label = 'Weekdays';
@@ -2176,7 +2176,7 @@ function openTaskFormModal(task = null) {
     <div><label class="block text-xs font-semibold text-slate-300 mb-1">Task Name *</label><input id="tfTitle" type="text" value="${esc(t.title)}" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white" /></div>
     <div class="grid grid-cols-2 gap-3">
       <div><label class="block text-xs font-semibold text-slate-300 mb-1">Points (Max 10) *</label><input id="tfPts" type="number" min="1" max="10" value="${initPts}" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white" /></div>
-      <div><label class="block text-xs font-semibold text-slate-300 mb-1">Schedule Rule *</label><select id="tfRec" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white"><option value="" disabled ${!recType ? 'selected' : ''}>Select rule</option><option value="daily" ${recType === 'daily' ? 'selected' : ''}>Everyday</option><option value="days" ${recType === 'days' ? 'selected' : ''}>Specific Week Days</option><option value="interval" ${recType === 'interval' ? 'selected' : ''}>Every N Days Gap</option><option value="monthday" ${recType === 'monthday' ? 'selected' : ''}>Nth Day Specific</option></select></div>
+      <div><label class="block text-xs font-semibold text-slate-300 mb-1">Schedule Rule *</label><select id="tfRec" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white"><option value="" disabled ${!recType ? 'selected' : ''}>Select rule</option><option value="daily" ${recType === 'daily' ? 'selected' : ''}>Daily</option><option value="days" ${recType === 'days' ? 'selected' : ''}>Specific Week Days</option><option value="interval" ${recType === 'interval' ? 'selected' : ''}>Every N Days Gap</option><option value="monthday" ${recType === 'monthday' ? 'selected' : ''}>Nth Day Specific</option></select></div>
     </div>
     <div id="tfDaysWrap" class="${recType === 'days' ? '' : 'hidden'}"><div class="grid grid-cols-7 gap-1">${DAY_NAMES.map((dn, idx) => `<label class="cursor-pointer"><input type="checkbox" name="tfDay" value="${idx}" class="sr-only peer" ${recDays.includes(idx) ? 'checked' : ''} /><div class="rounded-lg border border-slate-700 bg-slate-950 py-2 text-center text-[11px] font-bold text-slate-400 peer-checked:bg-emerald-500 peer-checked:border-emerald-400 peer-checked:text-slate-950">${dn}</div></label>`).join('')}</div></div>
     <div id="tfIntWrap" class="grid grid-cols-2 gap-3 ${recType === 'interval' ? '' : 'hidden'}"><div><label class="block text-xs text-slate-300 mb-1">Every (days)</label><input id="tfInt" type="number" min="1" max="30" value="${t.recurrence?.interval || 1}" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white" /></div><div><label class="block text-xs text-slate-300 mb-1">Start Date</label><input id="tfAnc" type="date" value="${t.recurrence?.anchor || toLocalDateStr()}" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white" /></div></div>
