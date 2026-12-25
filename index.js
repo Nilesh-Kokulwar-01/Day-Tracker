@@ -74,6 +74,31 @@ function applyTheme(theme) {
 }
 
 applyTheme(getCurrentTheme());
+
+(function injectContrastStyles() {
+  if (document.getElementById('dst-contrast-fixes')) return;
+  const style = document.createElement('style');
+  style.id = 'dst-contrast-fixes';
+  style.textContent = `
+    /* Zen Airy (Light) — crisp high-contrast parity matching 25/50/75/100% satisfaction cards */
+    html[data-theme="zen"] .text-rose-900 { color: #991b1b !important; }
+    html[data-theme="zen"] .text-amber-900 { color: #92400e !important; }
+    html[data-theme="zen"] .text-sky-900 { color: #075985 !important; }
+    html[data-theme="zen"] .text-emerald-900 { color: #065f46 !important; }
+    html[data-theme="zen"] .text-indigo-900,
+    html[data-theme="zen"] .text-indigo-800 { color: #312e81 !important; }
+
+    /* Midnight Blue (Dark) — restore bright readable pastel text on dark surfaces */
+    html[data-theme="midnight"] .text-rose-900 { color: #fecdd3 !important; }
+    html[data-theme="midnight"] .text-amber-900 { color: #fde68a !important; }
+    html[data-theme="midnight"] .text-sky-900 { color: #bae6fd !important; }
+    html[data-theme="midnight"] .text-emerald-900 { color: #a7f3d0 !important; }
+    html[data-theme="midnight"] .text-indigo-900,
+    html[data-theme="midnight"] .text-indigo-800 { color: #c7d2fe !important; }
+  `;
+  document.head.appendChild(style);
+})();
+
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -89,7 +114,7 @@ const MOTIVATION_QUOTES = [
 const SIGN_IN_GATE_CONFIG = {
   title: 'Sign in to Day Schedule Tracker',
   message: 'Sign in with your Google account to access your schedule.',
-  footerNote: 'Note: New users require admin approval before accessing the app.',
+  footerNote: 'Note: New users require approval before accessing the app.',
   allowSignOut: false,
   subtitle: 'Sign in required'
 };
@@ -278,7 +303,7 @@ function setSyncBadge(online, labelOverride = null) {
   label.textContent = labelOverride || (isOnline ? 'Online' : 'Offline');
   badge.className = isOnline
     ? 'inline-flex items-center gap-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-1 text-[11px] font-semibold text-emerald-400'
-    : 'inline-flex items-center gap-1 rounded-full bg-rose-500/10 border border-rose-500/30 px-2.5 py-1 text-[11px] font-semibold text-rose-400';
+    : 'inline-flex items-center gap-1 rounded-full bg-rose-500/15 border border-rose-500/50 px-2.5 py-1 text-[11px] font-semibold text-rose-900';
   dot.className = isOnline ? 'h-1.5 w-1.5 rounded-full bg-emerald-400' : 'h-1.5 w-1.5 rounded-full bg-rose-500';
 }
 
@@ -591,10 +616,12 @@ function isTaskScheduled(task, dateStr, isHoliday) {
   if (rec.type === 'daily') return true;
   if (rec.type === 'days') return Array.isArray(rec.days) && rec.days.includes(dow);
   if (rec.type === 'interval') {
-    const interval = Math.max(2, parseInt(rec.interval, 10) || 2);
+    const gapDays = Math.max(1, parseInt(rec.interval, 10) || 1);
+    const step = gapDays + 1;
     const anchor = rec.anchor || dateStr;
     const diff = daysBetween(anchor, dateStr);
-    return ((diff % interval) + interval) % interval === 0;
+    if (diff < 0) return false;
+    return diff % step === 0;
   }
   if (rec.type === 'monthday') {
     const targetDay = Math.min(31, Math.max(1, parseInt(rec.dayOfMonth, 10) || 1));
@@ -616,7 +643,7 @@ function getRecurrenceLabel(task) {
     else if (days.join(',') === '1,2,3,4,5') label = 'Weekdays';
     else label = days.map(d => DAY_NAMES[d]).join('/');
   } else if (rec.type === 'interval') {
-    label = rec.interval === 2 ? 'Every 2 Days Gap' : `Every ${rec.interval} Days Gap`;
+    label = Number(rec.interval) === 1 ? 'Every 1 Day Gap' : `Every ${rec.interval} Days Gap`;
   } else if (rec.type === 'monthday') {
     const d = Math.min(31, Math.max(1, parseInt(rec.dayOfMonth, 10) || 1));
     label = `Monthly · Day ${d}`;
@@ -1326,18 +1353,18 @@ function calculateStreak() {
 
 function getScoreBadgeClasses(pct) {
   const val = Number(pct || 0);
-  if (val > 75) return 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300';
-  if (val > 50) return 'bg-sky-500/10 border-sky-500/40 text-sky-300';
-  if (val > 25) return 'bg-amber-500/10 border-amber-500/40 text-amber-300';
-  return 'bg-rose-500/10 border-rose-500/40 text-rose-300';
+  if (val > 75) return 'bg-emerald-500/20 border-emerald-500/60 text-emerald-900';
+  if (val > 50) return 'bg-sky-500/15 border-sky-500/50 text-sky-900';
+  if (val > 25) return 'bg-amber-500/15 border-amber-500/50 text-amber-900';
+  return 'bg-rose-500/15 border-rose-500/50 text-rose-900';
 }
 
 function getSatisfactionBadgeClasses(rating) {
   const pct = Math.round(Number(rating || 0) * 100);
-  if (pct >= 100) return 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300';
-  if (pct >= 75) return 'bg-sky-500/15 border-sky-500/40 text-sky-300';
-  if (pct >= 50) return 'bg-amber-500/15 border-sky-500/40 text-amber-300';
-  return 'bg-rose-500/15 border-rose-500/40 text-rose-300';
+  if (pct >= 100) return 'bg-emerald-500/20 border-emerald-500/60 text-emerald-900';
+  if (pct >= 75) return 'bg-sky-500/15 border-sky-500/50 text-sky-900';
+  if (pct >= 50) return 'bg-amber-500/15 border-amber-500/50 text-amber-900';
+  return 'bg-rose-500/15 border-rose-500/50 text-rose-900';
 }
 
 function render() {
@@ -1406,30 +1433,30 @@ function renderTodayTab() {
       <div class="relative h-24 w-24 shrink-0">
         <svg class="h-24 w-24 -rotate-90" viewBox="0 0 96 96">
           <circle class="progress-ring-track" cx="48" cy="48" r="${radius}" fill="none" stroke="#1e293b" stroke-width="8" />
-          <circle cx="48" cy="48" r="${radius}" fill="none" stroke="${m.isHoliday ? '#f59e0b' : '#10b981'}" stroke-width="8"
+          <circle cx="48" cy="48" r="${radius}" fill="none" stroke="${m.isHoliday ? '#6366f1' : '#10b981'}" stroke-width="8"
             stroke-linecap="round" stroke-dasharray="${circ}" stroke-dashoffset="${m.isHoliday ? circ : offset}"
             class="transition-all duration-300 ease-out" />
         </svg>
         <div class="absolute inset-0 flex flex-col items-center justify-center">
-          <span class="text-xl font-extrabold text-white leading-none">${m.isHoliday ? '🌴' : `${Math.round(m.score)}%`}</span>
-          <span class="text-[10px] font-medium ${m.isHoliday ? 'text-amber-400' : 'text-emerald-400'} mt-1">${m.isHoliday ? 'HOLIDAY' : 'TODAY'}</span>
+          <span class="text-xl font-extrabold text-white leading-none">${m.isHoliday ? '🏖️' : `${Math.round(m.score)}%`}</span>
+          <span class="text-[10px] font-medium ${m.isHoliday ? 'text-indigo-800' : 'text-emerald-400'} mt-1">${m.isHoliday ? 'HOLIDAY' : 'TODAY'}</span>
         </div>
       </div>
       <div class="flex-1 min-w-0">
         <div class="flex items-baseline justify-between gap-2">
           <h2 class="text-sm font-semibold text-slate-200">${m.isHoliday ? 'Holiday Mode' : "Today's Progress"}</h2>
-          <span class="text-xs font-bold ${m.isHoliday ? 'text-amber-400' : 'text-emerald-400'}">${m.isHoliday ? 'Locked' : `${pctRounded}%`}</span>
+          <span class="text-xs font-bold ${m.isHoliday ? 'text-indigo-800' : 'text-emerald-400'}">${m.isHoliday ? 'Locked' : `${pctRounded}%`}</span>
         </div>
         <p class="text-xs text-slate-400 mt-1">
           <span class="font-semibold text-slate-100">${m.earned} / ${m.total} pts</span>
           · ${m.doneCount}/${m.items.length} tasks
         </p>
         <div class="progress-bar-track mt-2.5 h-2.5 w-full rounded-full bg-slate-950/80 overflow-hidden">
-          <div class="h-full rounded-full ${m.isHoliday ? 'bg-amber-500' : 'bg-gradient-to-r from-emerald-500 to-teal-400'} transition-all duration-300" style="width:${m.isHoliday ? 0 : Math.min(100, m.score)}%"></div>
+          <div class="h-full rounded-full ${m.isHoliday ? 'bg-indigo-500' : 'bg-gradient-to-r from-emerald-500 to-teal-400'} transition-all duration-300" style="width:${m.isHoliday ? 0 : Math.min(100, m.score)}%"></div>
         </div>
         <div class="mt-3 flex items-center justify-between gap-2.5">
-          <button type="button" id="toggleHolidayBtn" class="flex-1 inline-flex items-center justify-center text-center rounded-2xl px-4 py-2 text-[11px] leading-tight font-semibold border transition-colors ${m.isHoliday ? 'bg-amber-500/20 border-amber-500/50 text-amber-300' : 'bg-slate-950/60 border-slate-700 text-slate-300 hover:border-slate-500'}">
-            <span>${m.isHoliday ? '🌴 Holiday<br/>Mode ON' : 'Mark today<br/> as Holiday'}</span>
+          <button type="button" id="toggleHolidayBtn" class="flex-1 inline-flex items-center justify-center text-center rounded-2xl px-4 py-2 text-[11px] leading-tight font-semibold border transition-colors ${m.isHoliday ? 'bg-indigo-500/20 border-indigo-500/50 text-indigo-900' : 'bg-slate-950/60 border-slate-700 text-slate-300 hover:border-slate-500'}">
+            <span>${m.isHoliday ? '🏖️ Holiday<br/>Mode ON' : 'Mark today<br/> as Holiday'}</span>
           </button>
           <span class="shrink-0 text-[10.5px] leading-tight text-right text-slate-500">All Progress get Saved<br/>in Calendar at Midnight</span>
         </div>
@@ -1444,18 +1471,18 @@ function renderTodayTab() {
           ${f === 'all' ? `All (${m.items.length})` : f === 'remaining' ? `Remaining (${m.items.length - m.doneCount})` : `Done (${m.doneCount})`}
         </button>
       `).join('')}
-      <button type="button" id="syncNowBtn" class="ml-auto shrink-0 inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-bold whitespace-nowrap border transition-colors ${pendingFlag ? 'bg-amber-500/20 border-amber-500/50 text-amber-300' : 'bg-slate-900 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/10'}">
+      <button type="button" id="syncNowBtn" class="ml-auto shrink-0 inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-bold whitespace-nowrap border transition-colors ${pendingFlag ? 'bg-rose-500/15 border-rose-500/50 text-rose-900' : 'bg-slate-900 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/10'}">
         <span>↻ Sync Now</span>
       </button>
     </div>
     <p class="text-[11px] text-slate-400 px-1">
-      Last cloud sync (IST): <strong class="${pendingFlag ? 'text-amber-300' : 'text-emerald-300'}">${esc(syncDisplay)}</strong>${pendingFlag ? ' · <span class="text-amber-300 font-semibold">Unsynced changes Detected — tap Sync Now</span>' : ''}
+      Last cloud sync (IST): <strong class="${pendingFlag ? 'text-rose-900' : 'text-emerald-300'}">${esc(syncDisplay)}</strong>${pendingFlag ? ' · <span class="text-rose-900 font-semibold">Unsynced changes Detected — tap Sync Now</span>' : ''}
     </p>
   </div>
   `;
 
   if (m.isHoliday) {
-    html += `<div class="rounded-2xl bg-amber-500/10 border border-amber-500/30 px-4 py-3 text-xs text-amber-200"><strong>Holiday Mode is ON:</strong> All tasks are locked.</div>`;
+    html += `<div class="rounded-2xl bg-indigo-500/15 border border-indigo-500/40 px-4 py-3 text-xs text-indigo-900"><strong>Holiday Mode is ON:</strong> All tasks are locked.</div>`;
   }
 
   if (sortedGroups.length === 0) {
@@ -1474,7 +1501,7 @@ function renderTodayTab() {
       const isActiveNow = isSlotActiveNow(slotObj);
       html += `
       <section ${isActiveNow ? 'data-active-slot="true"' : ''} class="rounded-2xl bg-slate-900/90 border ${isActiveNow ? 'border-emerald-400/80 shadow-lg shadow-emerald-500/10' : 'border-slate-800/90'} overflow-hidden">
-        <button type="button" data-slot-id="${esc(group.slotId)}" class="slot-toggle w-full flex items-start justify-between gap-3 px-4 py-3.5 text-left ${isActiveNow ? 'bg-emerald-950/75 active:bg-emerald-900/75' : 'active:bg-slate-800/60'} transition-colors">
+        <button type="button" data-slot-id="${esc(group.slotId)}" class="slot-toggle w-full flex items-start justify-between gap-3 px-4 py-3.5 text-left ${isActiveNow ? 'bg-emerald-950/75 active:bg-emerald-900/75' : 'bg-slate-800/60 active:bg-slate-800/80'} transition-colors">
           <div class="flex-1 min-w-0">
             <h3 class="text-xs font-bold tracking-wide text-slate-100 break-words leading-snug">${esc(group.slotLabel)}</h3>
             <p class="text-[11px] text-slate-400 mt-0.5">${gDone}/${group.tasks.length} done · ${+gEarnedPts.toFixed(2)}/${+gTotalPts.toFixed(2)} pts · ${gEarnedImpact.toFixed(1)}%/${gTotalImpact.toFixed(1)}% impact</p>
@@ -1535,10 +1562,10 @@ function renderCalendarTab() {
 
     if (isToday) {
       const tm = computeMetrics(ds);
-      const cls = tm.isHoliday ? 'bg-amber-500/10 border-amber-500/40 text-amber-300' : getScoreBadgeClasses(tm.score);
+      const cls = tm.isHoliday ? 'bg-indigo-500/15 border-indigo-500/50 text-indigo-900' : getScoreBadgeClasses(tm.score);
       cells += `<button type="button" data-cal-date="${ds}" class="cal-day h-14 rounded-xl border-2 ${cls} flex flex-col items-center justify-center p-1"><span class="text-xs font-extrabold">${d}</span><span class="text-[10px] font-bold">${tm.isHoliday ? 'Holiday' : `${Math.round(tm.score)}%`}</span></button>`;
     } else if (snap) {
-      const cls = snap.isHoliday ? 'bg-amber-500/10 border-amber-500/40 text-amber-300' : getScoreBadgeClasses(snap.score);
+      const cls = snap.isHoliday ? 'bg-indigo-500/15 border-indigo-500/50 text-indigo-900' : getScoreBadgeClasses(snap.score);
       cells += `<button type="button" data-cal-date="${ds}" class="cal-day h-14 rounded-xl border ${cls} flex flex-col items-center justify-center p-1"><div class="flex items-center gap-0.5"><span class="text-xs font-bold">${d}</span><span class="text-[9px]">🔒</span></div><span class="text-[10px] font-bold">${snap.isHoliday ? 'Holiday' : `${Math.round(snap.score)}%`}</span></button>`;
     } else if (isFuture) {
       cells += `<div class="h-14 rounded-xl bg-slate-900/40 border border-slate-800/40 flex flex-col items-center justify-center"><span class="text-xs font-medium text-slate-600">${d}</span></div>`;
@@ -1559,9 +1586,9 @@ function renderCalendarTab() {
 
   return `
   <div class="grid grid-cols-3 gap-2">
-    <div class="rounded-2xl bg-slate-900 border border-slate-800 p-2.5 flex flex-col items-center justify-center text-center min-w-0"><p class="text-[9.5px] font-medium text-slate-400 leading-tight whitespace-nowrap">Current Streak (≥80%)</p><p class="text-xl font-extrabold text-amber-400 mt-1">${streak} <span class="text-[10px] font-semibold text-slate-400">days</span></p></div>
-    <div class="rounded-2xl bg-slate-900 border border-slate-800 p-2.5 flex flex-col items-center justify-center text-center min-w-0"><p class="text-[9.5px] font-medium text-slate-400 leading-tight whitespace-nowrap">${MONTH_NAMES[calMonth].slice(0, 3)} Holidays</p><p class="text-xl font-extrabold text-sky-400 mt-1">${monthHolidays} <span class="text-[10px] font-semibold text-slate-400">days</span></p></div>
-    <div class="rounded-2xl bg-slate-900 border border-slate-800 p-2.5 flex flex-col items-center justify-center text-center min-w-0"><p class="text-[9.5px] font-medium text-slate-400 leading-tight whitespace-nowrap">Locked Days</p><p class="text-xl font-extrabold text-emerald-400 mt-1">${totalLockedDays} <span class="text-[10px] font-semibold text-slate-400">days</span></p></div>
+    <div class="rounded-2xl bg-slate-900 border border-slate-800 p-2.5 flex flex-col items-center justify-center text-center min-w-0"><p class="text-[9.5px] font-medium text-slate-400 leading-tight whitespace-nowrap">Current Streak (≥80%)</p><p class="text-xl font-extrabold text-emerald-400 mt-1">${streak} <span class="text-[10px] font-semibold text-slate-400">days</span></p></div>
+    <div class="rounded-2xl bg-slate-900 border border-slate-800 p-2.5 flex flex-col items-center justify-center text-center min-w-0"><p class="text-[9.5px] font-medium text-slate-400 leading-tight whitespace-nowrap">${MONTH_NAMES[calMonth].slice(0, 3)} Holidays</p><p class="text-xl font-extrabold text-indigo-800 mt-1">${monthHolidays} <span class="text-[10px] font-semibold text-slate-400">days</span></p></div>
+    <div class="rounded-2xl bg-slate-900 border border-slate-800 p-2.5 flex flex-col items-center justify-center text-center min-w-0"><p class="text-[9.5px] font-medium text-slate-400 leading-tight whitespace-nowrap">Locked Days</p><p class="text-xl font-extrabold text-sky-400 mt-1">${totalLockedDays} <span class="text-[10px] font-semibold text-slate-400">days</span></p></div>
   </div>
   <section class="rounded-3xl bg-slate-900/90 border border-slate-800 p-4">
     <div class="flex items-center justify-between mb-4">
@@ -1642,7 +1669,7 @@ function renderBackupTab() {
       <button type="button" id="exportBtn" class="w-full rounded-xl bg-emerald-500 py-3 px-2 text-xs font-bold text-slate-950">Export Backup</button>
       <label class="flex items-center justify-center w-full rounded-xl bg-slate-800 border border-slate-700 py-3 px-2 text-xs font-bold text-slate-100 cursor-pointer">Import Backup<input id="importInput" type="file" accept=".json,application/json,text/plain,*/*" class="hidden" /></label>
     </div>
-    <div class="pt-3 border-t border-slate-800"><button type="button" id="resetAllBtn" class="w-full rounded-xl bg-rose-500/10 border border-rose-500/30 py-3 text-xs font-bold text-rose-300">Clear All Local Data</button></div>
+    <div class="pt-3 border-t border-slate-800"><button type="button" id="resetAllBtn" class="w-full rounded-xl bg-rose-500/15 border border-rose-500/50 py-3 text-xs font-bold text-rose-900">Clear All Local Data</button></div>
   </section>
 
   <section class="rounded-3xl bg-slate-900/90 border border-slate-800 p-5 space-y-2.5">
@@ -1685,7 +1712,7 @@ function renderBackupTab() {
 function formatUserStatusBadge(u) {
   if (isAdminEmail(u.email)) return '<span class="rounded-full bg-emerald-500/20 text-emerald-300 px-2 py-0.5 text-[10px] font-bold">ADMIN</span>';
   if (u.status === 'pending') return '<span class="rounded-full bg-amber-500/20 text-amber-300 px-2 py-0.5 text-[10px] font-bold">PENDING</span>';
-  if (isUserDeactivated(u)) return '<span class="rounded-full bg-rose-500/20 text-rose-300 px-2 py-0.5 text-[10px] font-bold">DEACTIVATED</span>';
+  if (isUserDeactivated(u)) return '<span class="rounded-full bg-rose-500/15 border border-rose-500/50 text-rose-900 px-2 py-0.5 text-[10px] font-bold">DEACTIVATED</span>';
   return '<span class="rounded-full bg-emerald-500/20 text-emerald-300 px-2 py-0.5 text-[10px] font-bold">ACTIVE</span>';
 }
 
@@ -1791,7 +1818,7 @@ function renderAdminTab() {
         <h2 class="text-base font-bold text-white">Admin Control Centre</h2>
       </div>
       <div class="flex items-center gap-1.5 shrink-0">
-        <button type="button" id="adminSuggestionsBtn" class="rounded-xl bg-sky-500/15 border border-sky-500/40 px-2.5 py-2 text-[11px] font-bold text-sky-400">Suggestion</button>
+        <button type="button" id="adminSuggestionsBtn" class="rounded-xl bg-sky-500/15 border border-sky-500/40 px-2.5 py-2 text-[11px] font-bold text-sky-400">Suggestion's</button>
         <button type="button" id="adminRefreshBtn" class="rounded-xl bg-slate-800 border border-slate-700 px-2.5 py-2 text-[11px] font-bold text-emerald-300 hover:border-emerald-500/50">↻ Refresh</button>
       </div>
     </div>
@@ -1822,14 +1849,14 @@ function renderAdminTab() {
         ${adminSubTab === 'pending' ? `
           <div class="flex flex-wrap gap-1.5">
             <button type="button" data-user-action="approve" data-uid="${esc(u.id)}" class="admin-act-btn rounded-lg bg-emerald-500 px-3.5 py-1.5 text-[11px] font-bold text-slate-950">Approve</button>
-            <button type="button" data-user-action="reject" data-uid="${esc(u.id)}" class="admin-act-btn rounded-lg bg-rose-500/20 border border-rose-500/40 px-3.5 py-1.5 text-[11px] font-bold text-rose-300">Reject</button>
+            <button type="button" data-user-action="reject" data-uid="${esc(u.id)}" class="admin-act-btn rounded-lg bg-rose-500/15 border border-rose-500/50 px-3.5 py-1.5 text-[11px] font-bold text-rose-900">Reject</button>
           </div>
         ` : (!isSelf ? `
           <div class="flex flex-wrap gap-1.5">
             <button type="button" data-view-user="${esc(u.id)}" class="admin-view-btn rounded-lg bg-slate-800 border border-slate-700 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200">View Details</button>
             ${deactivated
               ? `<button type="button" data-user-action="reactivate" data-uid="${esc(u.id)}" class="admin-act-btn rounded-lg bg-emerald-500 px-3 py-1.5 text-[11px] font-bold text-slate-950">Reactivate</button>`
-              : `<button type="button" data-user-action="deactivate" data-uid="${esc(u.id)}" class="admin-act-btn rounded-lg bg-rose-500/20 border border-rose-500/40 px-3 py-1.5 text-[11px] font-bold text-rose-300">Deactivate</button>`}
+              : `<button type="button" data-user-action="deactivate" data-uid="${esc(u.id)}" class="admin-act-btn rounded-lg bg-rose-500/15 border border-rose-500/50 px-3 py-1.5 text-[11px] font-bold text-rose-900">Deactivate</button>`}
           </div>
         ` : '')}
       </div>`;
@@ -1893,7 +1920,7 @@ async function openUserReadOnlyModal(targetUid) {
       const earned = +Number(snap.earned || 0).toFixed(2);
       const total = +Number(snap.total || 0).toFixed(2);
       const badgeCls = snap.isHoliday
-        ? 'bg-amber-500/10 border-amber-500/40 text-amber-300'
+        ? 'bg-indigo-500/15 border-indigo-500/50 text-indigo-900'
         : getScoreBadgeClasses(score);
 
       openModal(`
@@ -1906,9 +1933,9 @@ async function openUserReadOnlyModal(targetUid) {
       </div>
       <div class="flex items-center justify-between gap-2 mb-3">
         <button type="button" id="adminBackToCalBtn" class="rounded-lg bg-slate-800 border border-slate-700 px-3 py-1.5 text-[11px] font-bold text-slate-200">← Back to Calendar</button>
-        <span class="rounded-full border px-2.5 py-1 text-[11px] font-bold ${badgeCls}">${snap.isHoliday ? '🌴 Holiday' : `${Math.round(score)}% · ${earned}/${total} pts`}</span>
+        <span class="rounded-full border px-2.5 py-1 text-[11px] font-bold ${badgeCls}">${snap.isHoliday ? '🏖️ Holiday' : `${Math.round(score)}% · ${earned}/${total} pts`}</span>
       </div>
-      ${snap.isHoliday ? '<div class="rounded-xl bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-[11px] text-amber-200 mb-3">Holiday Mode was ON for this day.</div>' : `<p class="text-[11px] text-slate-400 mb-2">${doneCount}/${items.length} tasks completed</p>`}
+      ${snap.isHoliday ? '<div class="rounded-xl bg-indigo-500/15 border border-indigo-500/40 px-3 py-2 text-[11px] text-indigo-900 mb-3">Holiday Mode was ON for this day.</div>' : `<p class="text-[11px] text-slate-400 mb-2">${doneCount}/${items.length} tasks completed</p>`}
       <div class="space-y-2.5 max-h-[55vh] overflow-y-auto">
         ${renderSlotGroupedDayItemsHtml(items, tData.timeSlots, total)}
       </div>`);
@@ -1933,10 +1960,10 @@ async function openUserReadOnlyModal(targetUid) {
 
         if (isToday) {
           const tm = computeMetricsFromState(tData, ds);
-          const cls = tm.isHoliday ? 'bg-amber-500/10 border-amber-500/40 text-amber-300' : getScoreBadgeClasses(tm.score);
+          const cls = tm.isHoliday ? 'bg-indigo-500/15 border-indigo-500/50 text-indigo-900' : getScoreBadgeClasses(tm.score);
           cells += `<button type="button" data-admin-cal-date="${ds}" class="admin-cal-day h-12 rounded-xl border-2 ${cls} flex flex-col items-center justify-center p-0.5"><span class="text-[11px] font-extrabold leading-none">${d}</span><span class="text-[9px] font-bold mt-0.5 leading-none">${tm.isHoliday ? 'Hol' : `${Math.round(tm.score)}%`}</span></button>`;
         } else if (snap) {
-          const cls = snap.isHoliday ? 'bg-amber-500/10 border-amber-500/40 text-amber-300' : getScoreBadgeClasses(snap.score);
+          const cls = snap.isHoliday ? 'bg-indigo-500/15 border-indigo-500/50 text-indigo-900' : getScoreBadgeClasses(snap.score);
           cells += `<button type="button" data-admin-cal-date="${ds}" class="admin-cal-day h-12 rounded-xl border ${cls} flex flex-col items-center justify-center p-0.5"><div class="flex items-center gap-0.5 leading-none"><span class="text-[11px] font-bold">${d}</span><span class="text-[8px]">🔒</span></div><span class="text-[9px] font-bold mt-0.5 leading-none">${snap.isHoliday ? 'Hol' : `${Math.round(snap.score)}%`}</span></button>`;
         } else if (isFuture) {
           cells += `<div class="h-12 rounded-xl bg-slate-950/40 border border-slate-800/40 flex flex-col items-center justify-center"><span class="text-[11px] font-medium text-slate-600">${d}</span></div>`;
@@ -2022,10 +2049,10 @@ function openSatisfactionModal(task) {
   const m = computeMetrics(today);
   const impactPct = m.total > 0 ? ((Number(task.points || 0) / m.total) * 100).toFixed(1) : '0.0';
   const options = [
-    { pct: 25, val: 0.25, label: 'Just starting? Give it another honest shot!', color: 'border-rose-500/50 bg-rose-500/15 text-rose-900 dark:text-rose-200' },
-    { pct: 50, val: 0.5, label: 'Halfway there! Push a little more.', color: 'border-amber-500/50 bg-amber-500/15 text-amber-900 dark:text-amber-200' },
-    { pct: 75, val: 0.75, label: 'Great progress! One final push for 100%.', color: 'border-sky-500/50 bg-sky-500/15 text-sky-900 dark:text-sky-200' },
-    { pct: 100, val: 1, label: 'Outstanding! Full dedication.', color: 'border-emerald-500/60 bg-emerald-500/20 text-emerald-900 dark:text-emerald-200' },
+    { pct: 25, val: 0.25, label: 'Just starting? Give it another honest shot!', color: 'border-rose-500/50 bg-rose-500/15 text-rose-900' },
+    { pct: 50, val: 0.5, label: 'Halfway there! Push a little more.', color: 'border-amber-500/50 bg-amber-500/15 text-amber-900' },
+    { pct: 75, val: 0.75, label: 'Great progress! One final push for 100%.', color: 'border-sky-500/50 bg-sky-500/15 text-sky-900' },
+    { pct: 100, val: 1, label: 'Outstanding! Full dedication.', color: 'border-emerald-500/60 bg-emerald-500/20 text-emerald-900' },
   ];
 
   openModal(`
@@ -2082,10 +2109,10 @@ function openTimeSlotFormModal(slotObj = null) {
       <div><span class="block text-[10px] text-slate-400 mb-1">Start</span><input id="tsStart" type="time" required value="${initStart}" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white [color-scheme:dark]" /></div>
       <div><span class="block text-[10px] text-slate-400 mb-1">End</span><input id="tsEnd" type="time" required value="${initEnd}" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white [color-scheme:dark]" /></div>
     </div>
-    <div id="tsErr" class="hidden rounded-xl bg-rose-500/15 border border-rose-500/40 px-3 py-2 text-xs text-rose-300"></div>
+    <div id="tsErr" class="hidden rounded-xl bg-rose-500/15 border border-rose-500/50 px-3 py-2 text-xs font-semibold text-rose-900"></div>
     <div><label class="block text-xs font-semibold text-slate-300 mb-1">Title / Category</label><input id="tsCat" type="text" required value="${esc(s.category)}" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white" /></div>
     <div class="flex gap-2 pt-2">
-      ${isEdit ? '<button type="button" id="tsDelBtn" class="rounded-xl bg-rose-500/15 border border-rose-500/40 px-4 py-3 text-xs font-bold text-rose-300">Delete</button>' : ''}
+      ${isEdit ? '<button type="button" id="tsDelBtn" class="rounded-xl bg-rose-500/15 border border-rose-500/50 px-4 py-3 text-xs font-bold text-rose-900">Delete</button>' : ''}
       <button type="submit" class="flex-1 rounded-xl bg-emerald-500 py-3 text-sm font-bold text-slate-950">${isEdit ? 'Save Slot' : 'Add Time Slot'}</button>
     </div>
   </form>`);
@@ -2144,7 +2171,7 @@ function openTaskFormModal(task = null) {
   openModal(`
   <div class="flex items-center justify-between mb-4"><h3 class="text-base font-bold text-white">${isEdit ? 'Edit Task' : 'New Task'}</h3><button type="button" id="closeModalBtn" class="h-8 w-8 rounded-lg bg-slate-800 text-slate-300">✕</button></div>
   <form id="taskForm" novalidate class="space-y-3.5">
-    <div id="tfErr" class="hidden rounded-xl bg-rose-500/15 border border-rose-500/40 px-3 py-2 text-xs font-medium text-rose-300"></div>
+    <div id="tfErr" class="hidden rounded-xl bg-rose-500/15 border border-rose-500/50 px-3 py-2 text-xs font-semibold text-rose-900"></div>
     <div><label class="block text-xs font-semibold text-slate-300 mb-1">Time Slot *</label><select id="tfSlot" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white"><option value="" disabled ${!t.slotId ? 'selected' : ''}>Select the required time slot</option>${activeSlots.map(s => `<option value="${esc(s.id)}" ${t.slotId === s.id ? 'selected' : ''}>${esc(s.label)} — ${esc(s.category)}</option>`).join('')}</select></div>
     <div><label class="block text-xs font-semibold text-slate-300 mb-1">Task Name *</label><input id="tfTitle" type="text" value="${esc(t.title)}" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white" /></div>
     <div class="grid grid-cols-2 gap-3">
@@ -2152,10 +2179,10 @@ function openTaskFormModal(task = null) {
       <div><label class="block text-xs font-semibold text-slate-300 mb-1">Schedule Rule *</label><select id="tfRec" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white"><option value="" disabled ${!recType ? 'selected' : ''}>Select rule</option><option value="daily" ${recType === 'daily' ? 'selected' : ''}>Everyday</option><option value="days" ${recType === 'days' ? 'selected' : ''}>Specific Week Days</option><option value="interval" ${recType === 'interval' ? 'selected' : ''}>Every N Days Gap</option><option value="monthday" ${recType === 'monthday' ? 'selected' : ''}>Nth Day Specific</option></select></div>
     </div>
     <div id="tfDaysWrap" class="${recType === 'days' ? '' : 'hidden'}"><div class="grid grid-cols-7 gap-1">${DAY_NAMES.map((dn, idx) => `<label class="cursor-pointer"><input type="checkbox" name="tfDay" value="${idx}" class="sr-only peer" ${recDays.includes(idx) ? 'checked' : ''} /><div class="rounded-lg border border-slate-700 bg-slate-950 py-2 text-center text-[11px] font-bold text-slate-400 peer-checked:bg-emerald-500 peer-checked:border-emerald-400 peer-checked:text-slate-950">${dn}</div></label>`).join('')}</div></div>
-    <div id="tfIntWrap" class="grid grid-cols-2 gap-3 ${recType === 'interval' ? '' : 'hidden'}"><div><label class="block text-xs text-slate-300 mb-1">Every (days)</label><input id="tfInt" type="number" min="2" max="30" value="${t.recurrence?.interval || 2}" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white" /></div><div><label class="block text-xs text-slate-300 mb-1">Start Date</label><input id="tfAnc" type="date" value="${t.recurrence?.anchor || toLocalDateStr()}" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white" /></div></div>
+    <div id="tfIntWrap" class="grid grid-cols-2 gap-3 ${recType === 'interval' ? '' : 'hidden'}"><div><label class="block text-xs text-slate-300 mb-1">Every (days)</label><input id="tfInt" type="number" min="1" max="30" value="${t.recurrence?.interval || 1}" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white" /></div><div><label class="block text-xs text-slate-300 mb-1">Start Date</label><input id="tfAnc" type="date" value="${t.recurrence?.anchor || toLocalDateStr()}" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white" /></div></div>
     <div id="tfMonthDayWrap" class="${recType === 'monthday' ? '' : 'hidden'}"><label class="block text-xs text-slate-300 mb-1">Day of Every Month (1–31)</label><input id="tfMonthDay" type="number" min="1" max="31" value="${t.recurrence?.dayOfMonth || 1}" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white" /><p class="text-[10px] text-slate-400 mt-1">In shorter months, days 29–31 automatically run on the last valid day of that month.</p></div>
     <div class="flex gap-2 pt-2">
-      ${isEdit ? '<button type="button" id="tfDelBtn" class="rounded-xl bg-rose-500/15 border border-rose-500/40 px-4 py-3 text-xs font-bold text-rose-300">Delete</button>' : ''}
+      ${isEdit ? '<button type="button" id="tfDelBtn" class="rounded-xl bg-rose-500/15 border border-rose-500/50 px-4 py-3 text-xs font-bold text-rose-900">Delete</button>' : ''}
       <button type="submit" class="flex-1 rounded-xl bg-emerald-500 py-3 text-sm font-bold text-slate-950">${isEdit ? 'Save Task' : 'Add Task'}</button>
     </div>
   </form>`);
@@ -2194,7 +2221,7 @@ function openTaskFormModal(task = null) {
       recurrence: {
         type: rule,
         days: rule === 'days' ? Array.from(document.querySelectorAll('input[name="tfDay"]:checked')).map(x => Number(x.value)) : [0,1,2,3,4,5,6],
-        interval: Math.max(2, parseInt(document.getElementById('tfInt').value, 10) || 2),
+        interval: Math.max(1, parseInt(document.getElementById('tfInt').value, 10) || 1),
         anchor: document.getElementById('tfAnc').value || toLocalDateStr(),
         dayOfMonth: Math.min(31, Math.max(1, parseInt(document.getElementById('tfMonthDay')?.value, 10) || 1)),
       },
@@ -2230,11 +2257,11 @@ function openLockedSnapshotModal(ds) {
   <div class="flex items-center justify-between gap-2 mb-3">
     <div>
       <h3 class="text-base font-bold text-white">${esc(formatDateDMY(ds))}</h3>
-      <p class="text-[11px] text-amber-400 font-semibold">🔒 Locked Record · Read Only</p>
+      <p class="text-[11px] text-sky-400 font-semibold">🔒 Locked Record · Read Only</p>
     </div>
     <button type="button" id="closeModalBtn" class="h-8 w-8 rounded-lg bg-slate-800 text-slate-300 shrink-0">✕</button>
   </div>
-  ${snap.isHoliday ? '<div class="rounded-xl bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-[11px] text-amber-200 mb-3">Holiday Mode was ON for this day.</div>' : ''}
+  ${snap.isHoliday ? '<div class="rounded-xl bg-indigo-500/15 border border-indigo-500/40 px-3 py-2 text-[11px] text-indigo-900 mb-3">Holiday Mode was ON for this day.</div>' : ''}
   <div class="space-y-2.5 max-h-[55vh] overflow-y-auto">
     ${renderSlotGroupedDayItemsHtml(items, state.timeSlots, total)}
   </div>`);
@@ -2265,7 +2292,7 @@ function openConfirmResetModal() {
 function openConfirmSignOutModal() {
   openModal(`
   <h3 class="text-base font-bold text-white mb-2">Sign Out?</h3>
-  <p class="text-xs text-slate-300 mb-4 leading-relaxed">We'll miss you! Stepping away delays your milestones—come back soon and stay true to your purpose.</p>
+  <p class="text-xs text-slate-300 mb-4 leading-relaxed">We'll miss you Striver! Stepping away delays your milestones. come back soon and stay true to your purpose.</p>
   <div class="flex gap-2">
     <button type="button" id="cancelSignOutBtn" class="flex-1 rounded-xl bg-slate-800 py-3 text-xs font-bold text-slate-200">Cancel</button>
     <button type="button" id="confirmSignOutBtn" class="flex-1 rounded-xl bg-rose-500 py-3 text-xs font-bold text-white">Sign Out</button>
@@ -2508,9 +2535,27 @@ function bindTabEvents() {
         adminUsers = adminUsers.filter(u => !removedIds.has(u.id));
         showToast('Request rejected & removed');
       } else if (action === 'deactivate') {
-        await updateDoc(ref, { status: 'deactivated', disabledUntil: null, deactivatedAt: serverTimestamp() });
-        adminUsers = adminUsers.map(u => u.id === targetUid ? { ...u, status: 'deactivated', disabledUntil: null } : u);
-        showToast('User deactivated');
+        openModal(`
+        <h3 class="text-base font-bold text-white mb-2">Deactivate User?</h3>
+        <p class="text-xs text-slate-300 mb-4 leading-relaxed">Are you sure you want to deactivate <strong>${esc(targetUser?.name || targetUser?.email || 'this user')}</strong>? They will be signed out until you reactivate them.</p>
+        <div class="flex gap-2">
+          <button type="button" id="cancelDeactBtn" class="flex-1 rounded-xl bg-slate-800 py-3 text-xs font-bold text-slate-200">Cancel</button>
+          <button type="button" id="confirmDeactBtn" class="flex-1 rounded-xl bg-rose-500 py-3 text-xs font-bold text-white">Confirm Deactivate</button>
+        </div>`);
+        document.getElementById('cancelDeactBtn').addEventListener('click', closeModal);
+        document.getElementById('confirmDeactBtn').addEventListener('click', async () => {
+          closeModal();
+          try {
+            await updateDoc(ref, { status: 'deactivated', disabledUntil: null, deactivatedAt: serverTimestamp() });
+            adminUsers = adminUsers.map(u => u.id === targetUid ? { ...u, status: 'deactivated', disabledUntil: null } : u);
+            showToast('User deactivated');
+            render();
+          } catch (err) {
+            if (err?.code === 'resource-exhausted') setQuotaBlocked(currentAuthUser?.uid);
+            showToast(err?.code === 'resource-exhausted' ? QUOTA_LIMIT_MESSAGE : 'Update failed — check network or quota');
+          }
+        });
+        return;
       }
       render();
     } catch (err) {
