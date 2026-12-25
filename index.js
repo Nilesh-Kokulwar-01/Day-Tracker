@@ -2231,17 +2231,32 @@ function openTimeSlotFormModal(slotObj = null) {
     saveState();
     render();
   });
-  if (isEdit) {
-    document.getElementById('tsDelBtn').addEventListener('click', () => {
-      const now = Date.now();
-      state.timeSlots = state.timeSlots.map(x => x.id === s.id ? { ...x, deleted: true, deletedAt: now, updatedAt: now } : x);
-      state.tasks = state.tasks.map(t => t.slotId === s.id ? { ...t, deleted: true, deletedAt: now, updatedAt: now } : t);
-      closeModal();
-      showToast('Time slot deleted');
-      saveState();
-      render();
-    });
-  }
+    if (isEdit) {
+      document.getElementById('tsDelBtn').addEventListener('click', () => {
+        const slotTasksCount = state.tasks.filter(t => !t.deleted && t.slotId === s.id).length;
+        openModal(`
+          <h3 class="text-base font-bold text-white mb-2">Delete Time Slot?</h3>
+          <p class="text-xs text-slate-300 mb-4 leading-relaxed">
+            Do you really want to delete <strong>${esc(s.label)} — ${esc(s.category)}</strong>?
+            ${slotTasksCount > 0 ? ` This will also delete <strong>${slotTasksCount}</strong> task(s) inside this slot.` : ''}
+          </p>
+          <div class="flex gap-2">
+            <button type="button" id="cancelDelSlotBtn" class="flex-1 rounded-xl bg-slate-800 py-3 text-xs font-bold text-slate-200">Cancel</button>
+            <button type="button" id="confirmDelSlotBtn" class="flex-1 rounded-xl bg-rose-500 py-3 text-xs font-bold text-white">Confirm Delete</button>
+          </div>
+        `);
+        document.getElementById('cancelDelSlotBtn').addEventListener('click', () => openTimeSlotFormModal(s));
+        document.getElementById('confirmDelSlotBtn').addEventListener('click', () => {
+          const now = Date.now();
+          state.timeSlots = state.timeSlots.map(x => x.id === s.id ? { ...x, deleted: true, deletedAt: now, updatedAt: now } : x);
+          state.tasks = state.tasks.map(t => t.slotId === s.id ? { ...t, deleted: true, deletedAt: now, updatedAt: now } : t);
+          closeModal();
+          showToast('Time slot deleted');
+          saveState();
+          render();
+        });
+      });
+    }
 }
 
 function openTaskFormModal(task = null) {
@@ -2326,15 +2341,28 @@ function openTaskFormModal(task = null) {
     render();
   });
   if (isEdit) {
-    document.getElementById('tfDelBtn').addEventListener('click', () => {
-      const now = Date.now();
-      state.tasks = state.tasks.map(x => x.id === t.id ? { ...x, deleted: true, deletedAt: now, updatedAt: now } : x);
-      closeModal();
-      showToast('Task deleted');
-      saveState();
-      render();
-    });
-  }
+      document.getElementById('tfDelBtn').addEventListener('click', () => {
+        openModal(`
+          <h3 class="text-base font-bold text-white mb-2">Delete Task?</h3>
+          <p class="text-xs text-slate-300 mb-4 leading-relaxed">
+            Do you really want to delete <strong>${esc(t.title)}</strong>?
+          </p>
+          <div class="flex gap-2">
+            <button type="button" id="cancelDelTaskBtn" class="flex-1 rounded-xl bg-slate-800 py-3 text-xs font-bold text-slate-200">Cancel</button>
+            <button type="button" id="confirmDelTaskBtn" class="flex-1 rounded-xl bg-rose-500 py-3 text-xs font-bold text-white">Confirm Delete</button>
+          </div>
+        `);
+        document.getElementById('cancelDelTaskBtn').addEventListener('click', () => openTaskFormModal(t));
+        document.getElementById('confirmDelTaskBtn').addEventListener('click', () => {
+          const now = Date.now();
+          state.tasks = state.tasks.map(x => x.id === t.id ? { ...x, deleted: true, deletedAt: now, updatedAt: now } : x);
+          closeModal();
+          showToast('Task deleted');
+          saveState();
+          render();
+        });
+      });
+    }
 }
 
 function openLockedSnapshotModal(ds) {
