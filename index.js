@@ -95,6 +95,19 @@ applyTheme(getCurrentTheme());
     html[data-theme="midnight"] .text-emerald-900 { color: #a7f3d0 !important; }
     html[data-theme="midnight"] .text-indigo-900,
     html[data-theme="midnight"] .text-indigo-800 { color: #c7d2fe !important; }
+
+    /* Specific Week Days highlight fix in Daylight Veil (Zen Airy) */
+    html[data-theme="zen"] .peer:checked + div {
+      background-color: #10b981 !important;
+      border-color: #059669 !important;
+      color: #022c22 !important;
+    }
+
+    /* Time picker clock icon visibility in both themes */
+    html[data-theme="zen"] .dst-time-input,
+    html[data-theme="zen"] input[type="time"] { color-scheme: light !important; }
+    html[data-theme="midnight"] .dst-time-input,
+    html[data-theme="midnight"] input[type="time"] { color-scheme: dark !important; }
   `;
   document.head.appendChild(style);
 })();
@@ -752,7 +765,7 @@ function renderSlotGroupedDayItemsHtml(items, timeSlots = [], dayTotal = 0) {
           <h4 class="text-[11px] font-bold tracking-wide text-slate-100 break-words leading-snug">${esc(group.slotLabel)}</h4>
           <p class="text-[10px] text-slate-400 mt-0.5">${gDone}/${group.tasks.length} done · ${+gEarnedPts.toFixed(2)}/${+gTotalPts.toFixed(2)} pts · ${gEarnedImpact.toFixed(1)}%/${gTotalImpact.toFixed(1)}% impact</p>
         </div>
-        ${allDone ? '<span class="rounded-full bg-emerald-500/20 text-emerald-400 px-2 py-0.5 text-[9px] font-bold shrink-0 mt-0.5">DONE</span>' : ''}
+        ${allDone ? '<span class="rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 px-2 py-0.5 text-[9px] font-bold shrink-0 mt-0.5">DONE</span>' : ''}
       </div>
       <div class="divide-y divide-slate-800/70">
         ${group.tasks.map(i => {
@@ -853,11 +866,39 @@ function mergeCloudAndLocalState(localSt, cloudSt) {
       mergedDays[ds] = ld;
       return;
     }
-    const mergedRatings = { ...(cd.ratings || {}), ...(ld.ratings || {}) };
+    const lRatings = ld.ratings || {};
+    const cRatings = cd.ratings || {};
+    const lRts = ld.ratingTimestamps || {};
+    const cRts = cd.ratingTimestamps || {};
+    const allTaskIds = new Set([...Object.keys(cRatings), ...Object.keys(lRatings)]);
+    const mergedRatings = {};
+    const mergedRts = {};
+    allTaskIds.forEach(tid => {
+      const hasL = Object.prototype.hasOwnProperty.call(lRatings, tid);
+      const hasC = Object.prototype.hasOwnProperty.call(cRatings, tid);
+      if (hasL && !hasC) {
+        mergedRatings[tid] = lRatings[tid];
+        mergedRts[tid] = toMs(lRts[tid]) || toMs(ld.updatedAt);
+      } else if (!hasL && hasC) {
+        mergedRatings[tid] = cRatings[tid];
+        mergedRts[tid] = toMs(cRts[tid]) || toMs(cd.updatedAt);
+      } else {
+        const lt = toMs(lRts[tid]) || toMs(ld.updatedAt);
+        const ct = toMs(cRts[tid]) || toMs(cd.updatedAt);
+        if (lt >= ct) {
+          mergedRatings[tid] = lRatings[tid];
+          mergedRts[tid] = lt;
+        } else {
+          mergedRatings[tid] = cRatings[tid];
+          mergedRts[tid] = ct;
+        }
+      }
+    });
     mergedDays[ds] = {
       ...cd,
       ...ld,
       ratings: mergedRatings,
+      ratingTimestamps: mergedRts,
       updatedAt: Math.max(toMs(ld.updatedAt), toMs(cd.updatedAt), Date.now())
     };
   });
@@ -997,10 +1038,18 @@ async function manualSyncNow() {
       trackerRef,
       { ...buildCloudPayload(payload, isAdminUser), updatedAt: serverTimestamp() }
     );
+    let syncedMs = nowMs;
+    try {
+      const verifySnap = await getDocFromServer(trackerRef);
+      if (verifySnap.exists()) {
+        const sMs = toMs(verifySnap.data()?.updatedAt);
+        if (sMs > syncedMs) syncedMs = sMs;
+      }
+    } catch {}
     clearQuotaBlocked(uidCurrent);
     setPendingSync(uidCurrent, false);
-    saveLastSyncMs(uidCurrent, nowMs);
-    recordLastSync(uidCurrent, nowDate);
+    saveLastSyncMs(uidCurrent, syncedMs);
+    recordLastSync(uidCurrent, new Date(syncedMs));
     setSyncBadge(true, 'Online');
     if (currentTab === 'today' || currentTab === 'backup') render();
     showToast('Uploaded to cloud successfully');
@@ -1471,7 +1520,7 @@ function renderTodayTab() {
           ${f === 'all' ? `All (${m.items.length})` : f === 'remaining' ? `Remaining (${m.items.length - m.doneCount})` : `Done (${m.doneCount})`}
         </button>
       `).join('')}
-      <button type="button" id="syncNowBtn" class="ml-auto shrink-0 inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-bold whitespace-nowrap border transition-colors ${pendingFlag ? 'bg-rose-500/15 border-rose-500/50 text-rose-900' : 'bg-slate-900 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/10'}">
+      <button type="button" id="syncNowBtn" class="ml-auto shrink-0 inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-bold whitespace-nowrap border transition-colors ${pendingFlag ? 'bg-rose-500/15 border-rose-500/50 text-rose-900' : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/15'}">
         <span>↻ Sync Now</span>
       </button>
     </div>
@@ -1486,7 +1535,13 @@ function renderTodayTab() {
   }
 
   if (sortedGroups.length === 0) {
-    html += `<div class="rounded-3xl bg-slate-900/70 border border-slate-800 p-8 text-center"><p class="text-sm font-medium text-slate-300">No tasks scheduled yet.</p><p class="text-xs text-slate-500 mt-1">Go to the <strong class="text-emerald-400">Tasks</strong> tab to add a Time Slot and Task.</p></div>`;
+    if (m.items.length === 0) {
+      html += `<div class="rounded-3xl bg-slate-900/70 border border-slate-800 p-8 text-center"><p class="text-sm font-medium text-slate-300">No tasks scheduled yet.</p><p class="text-xs text-slate-500 mt-1">Go to the <strong class="text-emerald-400">Tasks</strong> tab to add a Time Slot and Task.</p></div>`;
+    } else if (todayFilter === 'done') {
+      html += `<div class="rounded-3xl bg-slate-900/70 border border-slate-800 p-8 text-center"><p class="text-sm font-medium text-slate-300">No tasks completed yet.</p><p class="text-xs text-slate-500 mt-1">Check off a task in <strong class="text-emerald-400">All</strong> or <strong class="text-emerald-400">Remaining</strong> to see it here.</p></div>`;
+    } else {
+      html += `<div class="rounded-3xl bg-slate-900/70 border border-slate-800 p-8 text-center"><p class="text-sm font-medium text-emerald-400">All tasks completed for today!</p><p class="text-xs text-slate-500 mt-1">Great job—nothing remaining.</p></div>`;
+    }
   } else {
     sortedGroups.forEach(group => {
       const isCollapsed = Boolean(collapsedSlots[group.slotId]);
@@ -1507,7 +1562,7 @@ function renderTodayTab() {
             <p class="text-[11px] text-slate-400 mt-0.5">${gDone}/${group.tasks.length} done · ${+gEarnedPts.toFixed(2)}/${+gTotalPts.toFixed(2)} pts · ${gEarnedImpact.toFixed(1)}%/${gTotalImpact.toFixed(1)}% impact</p>
           </div>
           <div class="flex items-center gap-2 shrink-0 pt-0.5">
-            ${allDone ? '<span class="rounded-full bg-emerald-500/20 text-emerald-400 px-2 py-0.5 text-[10px] font-bold">DONE</span>' : ''}
+            ${allDone ? '<span class="rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 px-2 py-0.5 text-[10px] font-bold">DONE</span>' : ''}
             <svg class="w-4 h-4 text-slate-400 transition-transform ${isCollapsed ? '-rotate-90' : ''}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
           </div>
         </button>
@@ -1710,10 +1765,10 @@ function renderBackupTab() {
 }
 
 function formatUserStatusBadge(u) {
-  if (isAdminEmail(u.email)) return '<span class="rounded-full bg-emerald-500/20 text-emerald-300 px-2 py-0.5 text-[10px] font-bold">ADMIN</span>';
+  if (isAdminEmail(u.email)) return '<span class="rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 px-2 py-0.5 text-[10px] font-bold">ADMIN</span>';
   if (u.status === 'pending') return '<span class="rounded-full bg-amber-500/20 text-amber-300 px-2 py-0.5 text-[10px] font-bold">PENDING</span>';
   if (isUserDeactivated(u)) return '<span class="rounded-full bg-rose-500/15 border border-rose-500/50 text-rose-900 px-2 py-0.5 text-[10px] font-bold">DEACTIVATED</span>';
-  return '<span class="rounded-full bg-emerald-500/20 text-emerald-300 px-2 py-0.5 text-[10px] font-bold">ACTIVE</span>';
+  return '<span class="rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 px-2 py-0.5 text-[10px] font-bold">ACTIVE</span>';
 }
 
 function formatJoiningDate(u, tData) {
@@ -1773,19 +1828,51 @@ async function fetchFeedbackList(showToastMsg = false) {
   }
 }
 
+function countWords(str) {
+  const trimmed = String(str || '').trim();
+  if (!trimmed) return 0;
+  return trimmed.split(/\s+/).length;
+}
+
 function openFeedbackModal() {
+  const MAX_WORDS = 200;
   openModal(`
   <div class="flex items-center justify-between mb-3">
     <h3 class="text-base font-bold text-white">Send Feedback</h3>
     <button type="button" id="closeModalBtn" class="h-8 w-8 rounded-lg bg-slate-800 text-slate-300">✕</button>
   </div>
-  <p class="text-xs text-slate-400 mb-3">Share your suggestion or issue directly with the Admin.</p>
-  <textarea id="feedbackText" rows="4" placeholder="Type your feedback here..." class="w-full rounded-2xl bg-slate-950 border border-slate-700 p-3 text-xs text-white focus:outline-none focus:border-emerald-400 mb-3"></textarea>
+  <div class="flex items-center justify-between gap-2 mb-2">
+    <p class="text-xs text-slate-400">Share your suggestion or issue directly with the Admin.</p>
+    <span id="fbWordCounter" class="text-[11px] font-bold text-emerald-400 whitespace-nowrap shrink-0">200 words left</span>
+  </div>
+  <textarea id="feedbackText" rows="4" placeholder="Type your feedback here (max 200 words)..." class="w-full rounded-2xl bg-slate-950 border border-slate-700 p-3 text-xs text-white focus:outline-none focus:border-emerald-400 mb-2"></textarea>
+  <div id="fbWordErr" class="hidden rounded-xl bg-rose-500/15 border border-rose-500/50 px-3 py-2 text-xs font-semibold text-rose-900 mb-3">Suggestions should be within 200 words only.</div>
   <button type="button" id="submitFeedbackBtn" class="w-full rounded-xl bg-emerald-500 py-3 text-xs font-bold text-slate-950">Submit Feedback</button>`);
   document.getElementById('closeModalBtn').addEventListener('click', closeModal);
+  const fbInput = document.getElementById('feedbackText');
+  const fbCounter = document.getElementById('fbWordCounter');
+  const fbErr = document.getElementById('fbWordErr');
+  fbInput.addEventListener('input', () => {
+    const used = countWords(fbInput.value);
+    const remaining = MAX_WORDS - used;
+    if (remaining >= 0) {
+      fbCounter.textContent = `${remaining} words left`;
+      fbCounter.className = 'text-[11px] font-bold text-emerald-400 whitespace-nowrap shrink-0';
+      fbErr.classList.add('hidden');
+    } else {
+      fbCounter.textContent = `${Math.abs(remaining)} over limit`;
+      fbCounter.className = 'text-[11px] font-bold text-rose-900 whitespace-nowrap shrink-0';
+      fbErr.classList.remove('hidden');
+    }
+  });
   document.getElementById('submitFeedbackBtn').addEventListener('click', async () => {
-    const msg = (document.getElementById('feedbackText').value || '').trim();
+    const msg = (fbInput.value || '').trim();
     if (!msg) { showToast('Please type your feedback'); return; }
+    if (countWords(msg) > MAX_WORDS) {
+      fbErr.classList.remove('hidden');
+      showToast('Suggestions should be within 200 words only');
+      return;
+    }
     if (!navigator.onLine) { showToast('Internet required to submit feedback'); return; }
     try {
       await setDoc(doc(collection(db, 'feedback')), {
@@ -1819,7 +1906,7 @@ function renderAdminTab() {
       </div>
       <div class="flex items-center gap-1.5 shrink-0">
         <button type="button" id="adminSuggestionsBtn" class="rounded-xl bg-sky-500/15 border border-sky-500/40 px-2.5 py-2 text-[11px] font-bold text-sky-400">Suggestion's</button>
-        <button type="button" id="adminRefreshBtn" class="rounded-xl bg-slate-800 border border-slate-700 px-2.5 py-2 text-[11px] font-bold text-emerald-300 hover:border-emerald-500/50">↻ Refresh</button>
+        <button type="button" id="adminRefreshBtn" class="rounded-xl bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-2 text-[11px] font-bold text-emerald-400 hover:bg-emerald-500/15">↻ Refresh</button>
       </div>
     </div>
     <div class="grid grid-cols-2 gap-2">
@@ -2070,8 +2157,10 @@ function openSatisfactionModal(task) {
     btn.addEventListener('click', () => {
       const val = Number(btn.dataset.satVal);
       const now = Date.now();
-      if (!state.dailyProgress[today]) state.dailyProgress[today] = { isHoliday: false, ratings: {}, updatedAt: now };
+      if (!state.dailyProgress[today]) state.dailyProgress[today] = { isHoliday: false, ratings: {}, ratingTimestamps: {}, updatedAt: now };
+      if (!state.dailyProgress[today].ratingTimestamps) state.dailyProgress[today].ratingTimestamps = {};
       state.dailyProgress[today].ratings[task.id] = val;
+      state.dailyProgress[today].ratingTimestamps[task.id] = now;
       state.dailyProgress[today].updatedAt = now;
       state.tasks = state.tasks.map(t => t.id === task.id ? { ...t, updatedAt: now } : t);
 
@@ -2106,8 +2195,8 @@ function openTimeSlotFormModal(slotObj = null) {
   <div class="flex items-center justify-between mb-4"><h3 class="text-base font-bold text-white">${isEdit ? 'Edit Time Slot' : 'Add Time Slot'}</h3><button type="button" id="closeModalBtn" class="h-8 w-8 rounded-lg bg-slate-800 text-slate-300">✕</button></div>
   <form id="timeSlotForm" class="space-y-3.5">
     <div class="grid grid-cols-2 gap-2.5">
-      <div><span class="block text-[10px] text-slate-400 mb-1">Start</span><input id="tsStart" type="time" required value="${initStart}" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white [color-scheme:dark]" /></div>
-      <div><span class="block text-[10px] text-slate-400 mb-1">End</span><input id="tsEnd" type="time" required value="${initEnd}" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white [color-scheme:dark]" /></div>
+      <div><span class="block text-[10px] text-slate-400 mb-1">Start</span><input id="tsStart" type="time" required value="${initStart}" class="dst-time-input w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white" /></div>
+      <div><span class="block text-[10px] text-slate-400 mb-1">End</span><input id="tsEnd" type="time" required value="${initEnd}" class="dst-time-input w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white" /></div>
     </div>
     <div id="tsErr" class="hidden rounded-xl bg-rose-500/15 border border-rose-500/50 px-3 py-2 text-xs font-semibold text-rose-900"></div>
     <div><label class="block text-xs font-semibold text-slate-300 mb-1">Title / Category</label><input id="tsCat" type="text" required value="${esc(s.category)}" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white" /></div>
@@ -2438,7 +2527,10 @@ function bindTabEvents() {
       if (task) openSatisfactionModal(task);
     } else {
       const now = Date.now();
-      delete state.dailyProgress[today].ratings[taskId];
+      if (!state.dailyProgress[today]) state.dailyProgress[today] = { isHoliday: false, ratings: {}, ratingTimestamps: {}, updatedAt: now };
+      if (!state.dailyProgress[today].ratingTimestamps) state.dailyProgress[today].ratingTimestamps = {};
+      state.dailyProgress[today].ratings[taskId] = 0;
+      state.dailyProgress[today].ratingTimestamps[taskId] = now;
       state.dailyProgress[today].updatedAt = now;
       state.tasks = state.tasks.map(t => t.id === taskId ? { ...t, updatedAt: now } : t);
       saveState();
