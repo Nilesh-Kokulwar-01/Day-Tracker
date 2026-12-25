@@ -351,6 +351,7 @@ let listenerSessionId = 0;
 let sessionHadProfile = false;
 let initialCloudPullDone = false;
 let unsubProfile = null;
+let resumeSyncInFlight = false;
 
 let currentTab = 'today';
 let todayFilter = 'all';
@@ -844,6 +845,63 @@ function mergeCloudAndLocalState(localSt, cloudSt) {
   };
 }
 
+async function syncFromCloudIfNewer(reason = 'resume') {
+  if (!currentAuthUser || !navigator.onLine || resumeSyncInFlight) return false;
+  if (isQuotaBlocked(currentAuthUser.uid)) return false;
+  if (getAccessBlockReason(currentProfile)) return false;
+
+  resumeSyncInFlight = true;
+  try {
+    const uidCurrent = currentAuthUser.uid;
+    const trackerRef = doc(db, 'users', uidCurrent, 'data', 'tracker');
+    const snap = await getDocFromServer(trackerRef);
+    if (!snap.exists()) return false;
+
+    const cloudData = snap.data();
+    const cloudMs = toMs(cloudData?.updatedAt);
+    const localSyncMs = loadLastSyncMs(uidCurrent);
+    const pending = hasPendingSync(uidCurrent);
+
+    if (!pending && cloudMs > localSyncMs) {
+      state = sanitizeState(cloudData);
+      saveCachedState(uidCurrent, state);
+      lockPastDays();
+      setPendingSync(uidCurrent, false);
+      saveLastSyncMs(uidCurrent, cloudMs);
+      recordLastSync(uidCurrent, new Date(cloudMs));
+      setSyncBadge(true, 'Online');
+      if (document.getElementById('modalOverlay').classList.contains('hidden')) render();
+      if (reason === 'manual') showToast('Synced latest data from cloud');
+      return true;
+    }
+
+    if (pending && cloudMs > localSyncMs) {
+      const merged = mergeCloudAndLocalState(state, cloudData);
+      state = merged;
+      saveCachedState(uidCurrent, state);
+      lockPastDays();
+      await setDoc(trackerRef, {
+        ...buildCloudPayload(state, isAdminUser),
+        updatedAt: serverTimestamp()
+      });
+      const nowMs = Date.now();
+      setPendingSync(uidCurrent, false);
+      saveLastSyncMs(uidCurrent, nowMs);
+      recordLastSync(uidCurrent, new Date(nowMs));
+      setSyncBadge(true, 'Online');
+      if (document.getElementById('modalOverlay').classList.contains('hidden')) render();
+      if (reason === 'manual') showToast('Merged & uploaded latest data');
+      return true;
+    }
+    return false;
+  } catch (err) {
+    if (err?.code === 'resource-exhausted') setQuotaBlocked(currentAuthUser.uid);
+    return false;
+  } finally {
+    resumeSyncInFlight = false;
+  }
+}
+
 // Upload current device data to Firestore; if cloud is newer and this device has
 // no unsynced changes, pull cloud first so a stale device cannot overwrite newer cloud data.
 async function manualSyncNow() {
@@ -867,10 +925,16 @@ async function manualSyncNow() {
 
   setSyncBadge(true, 'Syncing...');
   try {
-    const trackerRef = doc(db, 'users', currentAuthUser.uid, 'data', 'tracker');
-    const pending = hasPendingSync(currentAuthUser.uid);
-    const localSyncMs = loadLastSyncMs(currentAuthUser.uid);
+    const uidCurrent = currentAuthUser.uid;
+    const trackerRef = doc(db, 'users', uidCurrent, 'data', 'tracker');
+    const pending = hasPendingSync(uidCurrent);
+    const localSyncMs = loadLastSyncMs(uidCurrent);
     let payload = sanitizeState(state);
+
+    if (!pending) {
+      const pulled = await syncFromCloudIfNewer('manual');
+      if (pulled) return;
+    }
 
     try {
       const snap = await getDocFromServer(trackerRef);
@@ -880,10 +944,11 @@ async function manualSyncNow() {
         if (!pending && cloudMs > localSyncMs) {
           payload = sanitizeState(cloudData);
           state = payload;
-          saveCachedState(currentAuthUser.uid, payload);
+          saveCachedState(uidCurrent, payload);
           lockPastDays();
-          saveLastSyncMs(currentAuthUser.uid, cloudMs || Date.now());
-          recordLastSync(currentAuthUser.uid, cloudMs ? new Date(cloudMs) : new Date());
+          setPendingSync(uidCurrent, false);
+          saveLastSyncMs(uidCurrent, cloudMs || Date.now());
+          recordLastSync(uidCurrent, cloudMs ? new Date(cloudMs) : new Date());
           setSyncBadge(true, 'Online');
           if (currentTab === 'today' || currentTab === 'backup') render();
           showToast('Synced latest data from cloud');
@@ -899,16 +964,16 @@ async function manualSyncNow() {
     const nowMs = nowDate.getTime();
     payload = sanitizeState({ ...payload, updatedAt: nowMs });
     state = payload;
-    saveCachedState(currentAuthUser.uid, payload);
+    saveCachedState(uidCurrent, payload);
 
     await setDoc(
       trackerRef,
       { ...buildCloudPayload(payload, isAdminUser), updatedAt: serverTimestamp() }
     );
-    clearQuotaBlocked(currentAuthUser.uid);
-    setPendingSync(currentAuthUser.uid, false);
-    saveLastSyncMs(currentAuthUser.uid, nowMs);
-    recordLastSync(currentAuthUser.uid, nowDate);
+    clearQuotaBlocked(uidCurrent);
+    setPendingSync(uidCurrent, false);
+    saveLastSyncMs(uidCurrent, nowMs);
+    recordLastSync(uidCurrent, nowDate);
     setSyncBadge(true, 'Online');
     if (currentTab === 'today' || currentTab === 'backup') render();
     showToast('Uploaded to cloud successfully');
@@ -949,6 +1014,7 @@ async function pullCloudOnceIfNoLocalCache(user, mySessionId) {
       state = sanitizeState(cloudData);
       saveCachedState(user.uid, state);
       lockPastDays();
+      setPendingSync(user.uid, false);
       saveLastSyncMs(user.uid, cloudMs || Date.now());
       recordLastSync(user.uid, cloudMs ? new Date(cloudMs) : new Date());
       if (document.getElementById('modalOverlay').classList.contains('hidden')) render();
@@ -1270,7 +1336,7 @@ function getSatisfactionBadgeClasses(rating) {
   const pct = Math.round(Number(rating || 0) * 100);
   if (pct >= 100) return 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300';
   if (pct >= 75) return 'bg-sky-500/15 border-sky-500/40 text-sky-300';
-  if (pct >= 50) return 'bg-amber-500/15 border-amber-500/40 text-amber-300';
+  if (pct >= 50) return 'bg-amber-500/15 border-sky-500/40 text-amber-300';
   return 'bg-rose-500/15 border-rose-500/40 text-rose-300';
 }
 
@@ -1956,10 +2022,10 @@ function openSatisfactionModal(task) {
   const m = computeMetrics(today);
   const impactPct = m.total > 0 ? ((Number(task.points || 0) / m.total) * 100).toFixed(1) : '0.0';
   const options = [
-    { pct: 25, val: 0.25, label: 'Just starting? Give it another honest shot!', color: 'border-rose-500/40 bg-rose-500/10 text-rose-300' },
-    { pct: 50, val: 0.5, label: 'Halfway there! Push a little more.', color: 'border-amber-500/40 bg-amber-500/10 text-amber-300' },
-    { pct: 75, val: 0.75, label: 'Great progress! One final push for 100%.', color: 'border-sky-500/40 bg-sky-500/10 text-sky-300' },
-    { pct: 100, val: 1, label: 'Outstanding! Full dedication.', color: 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300' },
+    { pct: 25, val: 0.25, label: 'Just starting? Give it another honest shot!', color: 'border-rose-500/50 bg-rose-500/15 text-rose-900 dark:text-rose-200' },
+    { pct: 50, val: 0.5, label: 'Halfway there! Push a little more.', color: 'border-amber-500/50 bg-amber-500/15 text-amber-900 dark:text-amber-200' },
+    { pct: 75, val: 0.75, label: 'Great progress! One final push for 100%.', color: 'border-sky-500/50 bg-sky-500/15 text-sky-900 dark:text-sky-200' },
+    { pct: 100, val: 1, label: 'Outstanding! Full dedication.', color: 'border-emerald-500/60 bg-emerald-500/20 text-emerald-900 dark:text-emerald-200' },
   ];
 
   openModal(`
@@ -2498,8 +2564,17 @@ window.addEventListener('online', () => {
     return;
   }
   setSyncBadge(Boolean(currentAuthUser), 'Online');
+  if (currentAuthUser) {
+    syncFromCloudIfNewer('online');
+  }
 });
 window.addEventListener('offline', () => setSyncBadge(false, 'Offline'));
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    syncFromCloudIfNewer('resume');
+  }
+});
 
 setTimeout(() => {
   if (!authResolved) {
