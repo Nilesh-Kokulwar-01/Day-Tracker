@@ -181,3 +181,24 @@ html[data-theme="zen"] .slot-toggle .text-slate-400 {
   pointer-events: none;
   animation: confettiFall linear forwards;
 }
+/* Sticky controls below top header on Today & Tasks tabs */
+.dst-sticky-controls {
+  position: sticky;
+  top: calc(3.25rem + max(0.75rem, var(--safe-top)));
+  z-index: 20;
+  margin-left: -1rem;
+  margin-right: -1rem;
+  padding-left: 1rem;
+  padding-right: 1rem;
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+  background-color: #0b1120;
+}
+
+html[data-theme="zen"] .dst-sticky-controls {
+  background: linear-gradient(180deg, rgba(238, 245, 249, 0.98) 85%, rgba(238, 245, 249, 0) 100%);
+}
+
+html[data-theme="midnight"] .dst-sticky-controls {
+  background: linear-gradient(180deg, rgba(11, 17, 32, 0.98) 85%, rgba(11, 17, 32, 0) 100%);
+}

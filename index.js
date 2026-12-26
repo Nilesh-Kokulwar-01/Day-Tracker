@@ -134,7 +134,7 @@ const SIGN_IN_GATE_CONFIG = {
 
 const PENDING_GATE_CONFIG = {
   title: 'Waiting for Admin Approval',
-  message: 'Your request has been sent to admin. You can enter the app once admin approves you.',
+  message: 'Your request has been sent to admin. You can enter the app once admin approves you.\n\nNote: The admin will allow you shortly.\nNote: For faster activation, you can reach out to the admin at kokulwarnilesh01@gmail.com.',
   footerNote: 'You can restart the application in a few minutes — no need to wait on this page.',
   allowSignOut: false,
   hideMeta: true,
@@ -549,12 +549,12 @@ function showAuthGate(cfg) {
   gate.classList.add('flex');
   document.getElementById('appContent').classList.add('hidden');
   document.getElementById('bottomNav').classList.add('hidden');
-  document.getElementById('signOutBtn').classList.toggle('hidden', !cfg.allowSignOut);
+  document.getElementById('signOutBtn')?.classList.toggle('hidden', !cfg.allowSignOut);
   document.getElementById('headerSubtitle').textContent = cfg.subtitle || 'Sign in required';
 
   document.getElementById('gateIcon').innerHTML = BRAND_SVG_MARK;
   document.getElementById('gateTitle').textContent = cfg.title;
-  document.getElementById('gateMessage').textContent = cfg.message;
+  const gateMsgEl = document.getElementById('gateMessage'); gateMsgEl.classList.add('whitespace-pre-line'); gateMsgEl.textContent = cfg.message;
 
   const meta = document.getElementById('gateMeta');
   if (currentAuthUser && !cfg.hideMeta) {
@@ -591,7 +591,7 @@ function showAppShell() {
   gate.classList.remove('flex');
   document.getElementById('appContent').classList.remove('hidden');
   document.getElementById('bottomNav').classList.remove('hidden');
-  document.getElementById('signOutBtn').classList.remove('hidden');
+  document.getElementById('signOutBtn')?.classList.remove('hidden');
 
   const adminBtn = document.getElementById('adminNavBtn');
   const navGrid = document.getElementById('navGrid');
@@ -1477,6 +1477,7 @@ function renderTodayTab() {
     </div>
   ` : ''}
 
+  <div class="dst-sticky-controls space-y-2.5">
   <section class="rounded-3xl bg-gradient-to-br from-slate-900 to-slate-800/80 border border-slate-700/70 p-4 shadow-xl">
     <div class="flex items-center gap-4">
       <div class="relative h-24 w-24 shrink-0">
@@ -1527,6 +1528,7 @@ function renderTodayTab() {
     <p class="text-[11px] text-slate-400 px-1">
       Last cloud sync (IST): <strong class="${pendingFlag ? 'text-rose-900' : 'text-emerald-300'}">${esc(syncDisplay)}</strong>${pendingFlag ? ' · <span class="text-rose-900 font-semibold">Unsynced changes Detected — tap Sync Now</span>' : ''}
     </p>
+  </div>
   </div>
   `;
 
@@ -1669,7 +1671,7 @@ function renderTasksTab() {
   const slotCount = sortedSlots.length;
   const taskCount = activeTasks.length;
   return `
-  <div class="space-y-3">
+  <div class="dst-sticky-controls space-y-3">
     <div><h2 class="text-base font-bold text-white">Manage Time Slots & Tasks</h2><p class="text-xs text-slate-400">Saved locally instantly · Tap Sync Now to upload to cloud</p></div>
     <div class="grid grid-cols-2 gap-2.5">
       <div class="space-y-1">
@@ -1715,9 +1717,12 @@ function renderTasksTab() {
 function renderBackupTab() {
   return `
   <section class="rounded-3xl bg-slate-900 border border-slate-800 p-5 space-y-4">
-    <div>
-      <h2 class="text-base font-bold text-white">Cloud Account & Backup</h2>
-      <p class="text-xs text-slate-400 mt-1">Signed in as <strong class="text-slate-200">${esc(currentAuthUser?.email || '')}</strong>.</p>
+    <div class="flex items-start justify-between gap-2">
+      <div>
+        <h2 class="text-base font-bold text-white">Cloud Account & Backup</h2>
+        <p class="text-xs text-slate-400 mt-1">Signed in as <strong class="text-slate-200">${esc(currentAuthUser?.email || '')}</strong>.</p>
+      </div>
+      <button type="button" id="moreSignOutBtn" class="shrink-0 rounded-full bg-slate-800 border border-slate-700 px-3 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-slate-700 transition-colors">Sign Out</button>
     </div>
     <div class="rounded-2xl bg-amber-500/10 border border-amber-500/30 px-3.5 py-2.5 text-[11px] text-amber-200"><strong>⏰ Backup Reminder:</strong> In Cloud latest 90 days of data stored. Please export backups regularly to keep Entire Data Safe.</div>
     <div class="grid grid-cols-2 gap-2.5">
@@ -2607,6 +2612,7 @@ function bindTabEvents() {
     e.target.value = '';
   });
 
+  document.getElementById('moreSignOutBtn')?.addEventListener('click', openConfirmSignOutModal);
   document.getElementById('resetAllBtn')?.addEventListener('click', openConfirmResetModal);
 
   document.querySelectorAll('.admin-sub-btn').forEach(b => b.addEventListener('click', () => { adminSubTab = b.dataset.adminTab; render(); }));
@@ -2704,7 +2710,7 @@ async function handleSignOut() {
 
 document.getElementById('googleSignInBtn').addEventListener('click', handleGoogleSignIn);
 document.getElementById('gateSignOutBtn').addEventListener('click', openConfirmSignOutModal);
-document.getElementById('signOutBtn').addEventListener('click', openConfirmSignOutModal);
+document.getElementById('signOutBtn')?.addEventListener('click', openConfirmSignOutModal);
 
 document.querySelectorAll('.nav-btn').forEach(btn => {
   btn.addEventListener('click', () => {
