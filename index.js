@@ -134,7 +134,7 @@ const SIGN_IN_GATE_CONFIG = {
 
 const PENDING_GATE_CONFIG = {
   title: 'Waiting for Admin Approval',
-  message: 'Your request has been sent to admin. You can enter the app once admin approves you.\n\nNote: The admin will allow you shortly.\nNote: For faster activation, you can reach out to the admin at kokulwarnilesh01@gmail.com.',
+  message: 'Your request has been sent to admin. You can enter the app once admin approves you.\n\nNote: The admin will allow you shortly. For faster activation, you can reach out to the admin at kokulwarnilesh01@gmail.com.',
   footerNote: 'You can restart the application in a few minutes — no need to wait on this page.',
   allowSignOut: false,
   hideMeta: true,
@@ -1439,6 +1439,7 @@ function render() {
   else if (currentTab === 'admin' && isAdminUser) container.innerHTML = renderAdminTab();
 
   bindTabEvents();
+  syncHeaderHeightVar();
 }
 
 function renderTodayTab() {
@@ -2106,12 +2107,27 @@ async function openUserReadOnlyModal(targetUid) {
   }
 }
 
+function syncHeaderHeightVar() {
+  const headerEl = document.querySelector('header');
+  if (!headerEl) return;
+  const h = headerEl.getBoundingClientRect().height;
+  if (h > 0) {
+    document.documentElement.style.setProperty('--dst-header-height', `${h}px`);
+  }
+}
+
 function scrollToActiveSlotIfAny() {
   if (currentTab !== 'today') return;
+  syncHeaderHeightVar();
   const activeEl = document.querySelector('[data-active-slot="true"]');
-  if (activeEl) {
-    activeEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }
+  if (!activeEl) return;
+  const headerEl = document.querySelector('header');
+  const stickyEl = document.querySelector('.dst-sticky-controls');
+  const headerH = headerEl ? headerEl.getBoundingClientRect().height : 0;
+  const stickyH = stickyEl ? stickyEl.getBoundingClientRect().height : 0;
+  const gapPx = 12;
+  const targetTop = activeEl.getBoundingClientRect().top + window.scrollY - (headerH + stickyH) - gapPx;
+  window.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
 }
 
 function triggerConfettiCelebration() {
@@ -2740,6 +2756,8 @@ window.addEventListener('online', () => {
   }
 });
 window.addEventListener('offline', () => setSyncBadge(false, 'Offline'));
+window.addEventListener('resize', syncHeaderHeightVar);
+syncHeaderHeightVar();
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
