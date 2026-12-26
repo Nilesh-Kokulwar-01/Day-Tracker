@@ -1530,12 +1530,9 @@ function renderTodayTab() {
       Last cloud sync (IST): <strong class="${pendingFlag ? 'text-rose-900' : 'text-emerald-300'}">${esc(syncDisplay)}</strong>${pendingFlag ? ' · <span class="text-rose-900 font-semibold">Unsynced changes Detected — tap Sync Now</span>' : ''}
     </p>
   </div>
+  ${m.isHoliday ? `<div class="rounded-2xl bg-indigo-500/15 border border-indigo-500/40 px-4 py-2.5 text-xs text-indigo-900"><strong>Holiday Mode is ON:</strong> All tasks are locked.</div>` : ''}
   </div>
   `;
-
-  if (m.isHoliday) {
-    html += `<div class="rounded-2xl bg-indigo-500/15 border border-indigo-500/40 px-4 py-3 text-xs text-indigo-900"><strong>Holiday Mode is ON:</strong> All tasks are locked.</div>`;
-  }
 
   if (sortedGroups.length === 0) {
     if (m.items.length === 0) {
