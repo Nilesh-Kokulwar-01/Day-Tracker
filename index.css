@@ -28,6 +28,10 @@ html[data-theme="midnight"] {
   -webkit-tap-highlight-color: transparent;
 }
 
+html {
+  scroll-behavior: smooth;
+}
+
 html, body {
   margin: 0;
   padding: 0;
@@ -158,13 +162,24 @@ html[data-theme="zen"] .slot-toggle .text-slate-400 {
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.35); border-radius: 9999px; }
 
-/* Checkbox pop animation */
+/* Checkbox spring pop & smooth checkmark draw */
 @keyframes checkPop {
-  0% { transform: scale(0.8); }
-  60% { transform: scale(1.12); }
+  0% { transform: scale(0.75); }
+  55% { transform: scale(1.15); }
   100% { transform: scale(1); }
 }
-.check-pop { animation: checkPop 0.22s ease-out; }
+.check-pop {
+  animation: checkPop 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes checkDraw {
+  0% { stroke-dashoffset: 28; opacity: 0.2; }
+  100% { stroke-dashoffset: 0; opacity: 1; }
+}
+.check-pop svg path {
+  stroke-dasharray: 28;
+  stroke-dashoffset: 0;
+  animation: checkDraw 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
 
 /* Full-screen confetti paper celebration at 100% daily completion */
 @keyframes confettiFall {
@@ -208,4 +223,100 @@ html[data-theme="zen"] .dst-sticky-controls {
 html[data-theme="midnight"] .dst-sticky-controls {
   background: #0b1120;
   box-shadow: 0 4px 12px -4px rgba(0, 0, 0, 0.45);
+}
+
+/* Smooth professional button & interactive element transitions */
+button,
+label:has(input[type="file"]),
+.task-row {
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+              background-color 0.2s ease,
+              border-color 0.2s ease,
+              color 0.2s ease,
+              box-shadow 0.2s ease,
+              opacity 0.2s ease;
+}
+
+button:active:not(:disabled),
+label:has(input[type="file"]):active {
+  transform: scale(0.96);
+}
+
+.task-row:active {
+  transform: scale(0.99);
+}
+
+@media (hover: hover) {
+  button:hover:not(:disabled):not(.slot-toggle):not(.nav-btn):not(.cal-day) {
+    filter: brightness(1.04);
+  }
+}
+
+/* Smooth tab switching transition */
+@keyframes dstTabEnter {
+  0% { opacity: 0; transform: translateY(8px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+.dst-tab-enter {
+  animation: dstTabEnter 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Smooth slot expand/collapse content reveal */
+@keyframes dstSlotReveal {
+  0% { opacity: 0; transform: translateY(-4px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+.dst-slot-body {
+  animation: dstSlotReveal 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Smooth modal backdrop & dialog open/close transitions */
+@keyframes dstBackdropIn {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+@keyframes dstModalIn {
+  0% { opacity: 0; transform: translateY(14px) scale(0.96); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+#modalOverlay.dst-modal-open {
+  animation: dstBackdropIn 0.2s ease-out forwards;
+}
+#modalOverlay.dst-modal-open #modalBox {
+  animation: dstModalIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+#modalOverlay.dst-modal-closing {
+  opacity: 0;
+  transition: opacity 0.16s ease-in;
+}
+#modalOverlay.dst-modal-closing #modalBox {
+  opacity: 0;
+  transform: translateY(10px) scale(0.96);
+  transition: opacity 0.16s ease-in, transform 0.16s ease-in;
+}
+
+/* Live pulsing Online / Offline status dot */
+@keyframes dstLivePulseOnline {
+  0%, 100% { opacity: 1; transform: scale(1); box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.75); }
+  50% { opacity: 0.45; transform: scale(0.9); box-shadow: 0 0 0 4px rgba(52, 211, 153, 0); }
+}
+@keyframes dstLivePulseOffline {
+  0%, 100% { opacity: 1; transform: scale(1); box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.75); }
+  50% { opacity: 0.4; transform: scale(0.9); box-shadow: 0 0 0 4px rgba(244, 63, 94, 0); }
+}
+.dst-live-dot {
+  display: inline-block;
+  will-change: transform, opacity, box-shadow;
+}
+.dst-live-dot-online {
+  animation: dstLivePulseOnline 1.6s ease-in-out infinite;
+}
+.dst-live-dot-offline {
+  animation: dstLivePulseOffline 1.6s ease-in-out infinite;
+}
+
+/* Respect reduced motion accessibility preference */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .dst-tab-enter, .dst-slot-body, .check-pop, .dst-live-dot { animation: none !important; }
 }

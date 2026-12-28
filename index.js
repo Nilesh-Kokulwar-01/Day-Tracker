@@ -133,8 +133,8 @@ const SIGN_IN_GATE_CONFIG = {
 };
 
 const PENDING_GATE_CONFIG = {
-  title: 'Waiting for Admin Approval',
-  message: 'Your request has been sent to admin. You can enter the app once admin approves you.\n\nNote: The admin will allow you shortly. For faster activation, you can reach out to the admin at kokulwarnilesh01@gmail.com.',
+  title: 'Waiting for Approval',
+  message: 'Your request has been sent. You can enter the app once we approve you.\n\nNote: We will approve your request shortly. For faster activation, you can reach out to us at kokulwarnilesh01@gmail.com.',
   footerNote: 'You can restart the application in a few minutes — no need to wait on this page.',
   allowSignOut: false,
   hideMeta: true,
@@ -143,10 +143,12 @@ const PENDING_GATE_CONFIG = {
 
 const DEACTIVATED_GATE_CONFIG = {
   title: 'Account Deactivated',
-  message: 'Your account is deactivated, please contact with admin.',
+  message: 'Your account is deactivated, please contact with Us on kokulwarnilesh01@gmail.com',
   footerNote: '',
   allowSignOut: false,
-  subtitle: 'Sign in required'
+  hideMeta: true,
+  hideButtons: true,
+  subtitle: 'Account deactivated'
 };
 
 const BRAND_SVG_MARK = `
@@ -317,20 +319,35 @@ function setSyncBadge(online, labelOverride = null) {
   badge.className = isOnline
     ? 'inline-flex items-center gap-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-1 text-[11px] font-semibold text-emerald-400'
     : 'inline-flex items-center gap-1 rounded-full bg-rose-500/15 border border-rose-500/50 px-2.5 py-1 text-[11px] font-semibold text-rose-900';
-  dot.className = isOnline ? 'h-1.5 w-1.5 rounded-full bg-emerald-400' : 'h-1.5 w-1.5 rounded-full bg-rose-500';
+  dot.className = isOnline ? 'dst-live-dot dst-live-dot-online h-1.5 w-1.5 rounded-full bg-emerald-400' : 'dst-live-dot dst-live-dot-offline h-1.5 w-1.5 rounded-full bg-rose-500';
 }
 
+let modalCloseTimer = null;
 function openModal(innerHtml) {
   const overlay = document.getElementById('modalOverlay');
-  document.getElementById('modalBox').innerHTML = innerHtml;
-  overlay.classList.remove('hidden');
+  const box = document.getElementById('modalBox');
+  if (modalCloseTimer) {
+    clearTimeout(modalCloseTimer);
+    modalCloseTimer = null;
+  }
+  box.innerHTML = innerHtml;
+  overlay.classList.remove('hidden', 'dst-modal-closing', 'dst-modal-open');
   overlay.classList.add('flex');
+  void box.offsetWidth;
+  overlay.classList.add('dst-modal-open');
 }
 
 function closeModal() {
   const overlay = document.getElementById('modalOverlay');
-  overlay.classList.add('hidden');
-  overlay.classList.remove('flex');
+  if (overlay.classList.contains('hidden')) return;
+  overlay.classList.remove('dst-modal-open');
+  overlay.classList.add('dst-modal-closing');
+  if (modalCloseTimer) clearTimeout(modalCloseTimer);
+  modalCloseTimer = setTimeout(() => {
+    overlay.classList.add('hidden');
+    overlay.classList.remove('flex', 'dst-modal-closing');
+    modalCloseTimer = null;
+  }, 165);
 }
 
 function emptyState() {
@@ -394,6 +411,11 @@ let resumeSyncInFlight = false;
 let currentTab = 'today';
 let todayFilter = 'all';
 let collapsedSlots = {};
+let collapsedSlotsDate = toLocalDateStr();
+let lastRenderedProgress = { date: '', score: 0, isHoliday: false, initialized: false };
+let progressAnimFrame = null;
+let lastCheckedTaskId = null;
+let pendingTabAnimation = false;
 let calYear = new Date().getFullYear();
 let calMonth = new Date().getMonth();
 
@@ -406,21 +428,46 @@ function quotaKey(userId) { return `${QUOTA_BLOCK_PREFIX}${userId}`; }
 function collapsedSlotsKey(userId) { return `${COLLAPSED_SLOTS_PREFIX}${userId}`; }
 
 function loadCollapsedSlots(userId) {
+  const today = toLocalDateStr();
+  collapsedSlotsDate = today;
   if (!userId) return {};
   try {
     const raw = localStorage.getItem(collapsedSlotsKey(userId));
-    const parsed = raw ? JSON.parse(raw) : {};
-    return parsed && typeof parsed === 'object' ? parsed : {};
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (parsed && typeof parsed === 'object' && parsed.date === today && parsed.states && typeof parsed.states === 'object') {
+      return { ...parsed.states };
+    }
+    localStorage.setItem(collapsedSlotsKey(userId), JSON.stringify({ date: today, states: {} }));
+    return {};
   } catch {
     return {};
   }
 }
 
 function saveCollapsedSlots(userId, mapObj) {
+  const today = toLocalDateStr();
+  collapsedSlotsDate = today;
   if (!userId) return;
   try {
-    localStorage.setItem(collapsedSlotsKey(userId), JSON.stringify(mapObj || {}));
+    localStorage.setItem(collapsedSlotsKey(userId), JSON.stringify({ date: today, states: mapObj || {} }));
   } catch {}
+}
+
+function ensureTodayCollapsedState(userId) {
+  const today = toLocalDateStr();
+  if (collapsedSlotsDate !== today) {
+    collapsedSlotsDate = today;
+    collapsedSlots = {};
+    if (userId) saveCollapsedSlots(userId, collapsedSlots);
+  }
+}
+
+function isSlotCollapsed(slotId) {
+  ensureTodayCollapsedState(currentAuthUser?.uid);
+  if (Object.prototype.hasOwnProperty.call(collapsedSlots, slotId)) {
+    return Boolean(collapsedSlots[slotId]);
+  }
+  return true;
 }
 
 function isQuotaBlocked(userId) {
@@ -526,18 +573,20 @@ function getAccessBlockReason(profile) {
   if (isUserDeactivated(profile)) {
     return {
       ...DEACTIVATED_GATE_CONFIG,
-      allowSignOut: true,
-      hideMeta: false
+      allowSignOut: false,
+      hideMeta: true,
+      hideButtons: true
     };
   }
   if (profile.status !== 'approved') {
     return {
       title: 'Access Restricted',
-      message: 'Your account is deactivated, please contact with admin.',
+      message: 'Your account is deactivated, please contact with Us on kokulwarnilesh01@gmail.com',
       footerNote: '',
-      allowSignOut: true,
-      hideMeta: false,
-      subtitle: 'Sign in required'
+      allowSignOut: false,
+      hideMeta: true,
+      hideButtons: true,
+      subtitle: 'Account deactivated'
     };
   }
   return null;
@@ -809,7 +858,7 @@ function lockPastDays() {
       changed = true;
     }
   });
-  if (state.lastOpenedDate !== today) { state.lastOpenedDate = today; changed = true; }
+  if (state.lastOpenedDate !== today) { state.lastOpenedDate = today; changed = true; ensureTodayCollapsedState(currentAuthUser?.uid); }
   if (changed && currentAuthUser) {
     state.updatedAt = Date.now();
     saveCachedState(currentAuthUser.uid, state);
@@ -1438,17 +1487,34 @@ function render() {
   else if (currentTab === 'backup') container.innerHTML = renderBackupTab();
   else if (currentTab === 'admin' && isAdminUser) container.innerHTML = renderAdminTab();
 
+  if (pendingTabAnimation) {
+    pendingTabAnimation = false;
+    container.classList.remove('dst-tab-enter');
+    void container.offsetWidth;
+    container.classList.add('dst-tab-enter');
+  }
+
   bindTabEvents();
   syncHeaderHeightVar();
+  if (currentTab === 'today') {
+    runTodaySpeedometerAnimation();
+  }
+  lastCheckedTaskId = null;
 }
 
 function renderTodayTab() {
   const today = toLocalDateStr();
   const m = computeMetrics(today);
-  const pctRounded = m.score.toFixed(1);
+  ensureTodayCollapsedState(currentAuthUser?.uid);
+  const targetScore = Math.max(0, Math.min(100, Number(m.score) || 0));
+  const startScore = (lastRenderedProgress.initialized && lastRenderedProgress.date === today && !lastRenderedProgress.isHoliday)
+    ? lastRenderedProgress.score
+    : 0;
+  const initScore = m.isHoliday ? 0 : startScore;
+  const pctRounded = initScore.toFixed(1);
   const radius = 38;
   const circ = 2 * Math.PI * radius;
-  const offset = circ - (Math.min(100, m.score) / 100) * circ;
+  const offset = circ - (initScore / 100) * circ;
   const syncDisplay = lastSyncedAt || loadLastSyncedAt(currentAuthUser?.uid || '') || 'Not synced yet';
   const pendingFlag = currentAuthUser ? hasPendingSync(currentAuthUser.uid) : false;
   const quotaBannerActive = isQuotaBlocked(currentAuthUser?.uid);
@@ -1484,26 +1550,25 @@ function renderTodayTab() {
       <div class="relative h-24 w-24 shrink-0">
         <svg class="h-24 w-24 -rotate-90" viewBox="0 0 96 96">
           <circle class="progress-ring-track" cx="48" cy="48" r="${radius}" fill="none" stroke="#1e293b" stroke-width="8" />
-          <circle cx="48" cy="48" r="${radius}" fill="none" stroke="${m.isHoliday ? '#6366f1' : '#10b981'}" stroke-width="8"
-            stroke-linecap="round" stroke-dasharray="${circ}" stroke-dashoffset="${m.isHoliday ? circ : offset}"
-            class="transition-all duration-300 ease-out" />
+          <circle id="todayProgressRing" data-target-score="${targetScore}" data-start-score="${initScore}" data-circ="${circ}" data-holiday="${m.isHoliday ? '1' : '0'}" data-date="${today}" cx="48" cy="48" r="${radius}" fill="none" stroke="${m.isHoliday ? '#6366f1' : '#10b981'}" stroke-width="8"
+            stroke-linecap="round" stroke-dasharray="${circ}" stroke-dashoffset="${m.isHoliday ? circ : offset}" />
         </svg>
         <div class="absolute inset-0 flex flex-col items-center justify-center">
-          <span class="text-xl font-extrabold text-white leading-none">${m.isHoliday ? '🏖️' : `${Math.round(m.score)}%`}</span>
+          <span id="todayRingPctText" class="text-xl font-extrabold text-white leading-none">${m.isHoliday ? '🏖️' : `${Math.round(initScore)}%`}</span>
           <span class="text-[10px] font-medium ${m.isHoliday ? 'text-indigo-800' : 'text-emerald-400'} mt-1">${m.isHoliday ? 'HOLIDAY' : 'TODAY'}</span>
         </div>
       </div>
       <div class="flex-1 min-w-0">
         <div class="flex items-baseline justify-between gap-2">
           <h2 class="text-sm font-semibold text-slate-200">${m.isHoliday ? 'Holiday Mode' : "Today's Progress"}</h2>
-          <span class="text-xs font-bold ${m.isHoliday ? 'text-indigo-800' : 'text-emerald-400'}">${m.isHoliday ? 'Locked' : `${pctRounded}%`}</span>
+          <span id="todayScorePctText" class="text-xs font-bold ${m.isHoliday ? 'text-indigo-800' : 'text-emerald-400'}">${m.isHoliday ? 'Locked' : `${pctRounded}%`}</span>
         </div>
         <p class="text-xs text-slate-400 mt-1">
           <span class="font-semibold text-slate-100">${m.earned} / ${m.total} pts</span>
           · ${m.doneCount}/${m.items.length} tasks
         </p>
         <div class="progress-bar-track mt-2.5 h-2.5 w-full rounded-full bg-slate-950/80 overflow-hidden">
-          <div class="h-full rounded-full ${m.isHoliday ? 'bg-indigo-500' : 'bg-gradient-to-r from-emerald-500 to-teal-400'} transition-all duration-300" style="width:${m.isHoliday ? 0 : Math.min(100, m.score)}%"></div>
+          <div id="todayProgressBar" class="h-full rounded-full ${m.isHoliday ? 'bg-indigo-500' : 'bg-gradient-to-r from-emerald-500 to-teal-400'}" style="width:${m.isHoliday ? 0 : initScore}%"></div>
         </div>
         <div class="mt-3 flex items-center justify-between gap-2.5">
           <button type="button" id="toggleHolidayBtn" class="flex-1 inline-flex items-center justify-center text-center rounded-2xl px-4 py-2 text-[11px] leading-tight font-semibold border transition-colors ${m.isHoliday ? 'bg-indigo-500/20 border-indigo-500/50 text-indigo-900' : 'bg-slate-950/60 border-slate-700 text-slate-300 hover:border-slate-500'}">
@@ -1544,7 +1609,7 @@ function renderTodayTab() {
     }
   } else {
     sortedGroups.forEach(group => {
-      const isCollapsed = Boolean(collapsedSlots[group.slotId]);
+      const isCollapsed = isSlotCollapsed(group.slotId);
       const gDone = group.tasks.filter(t => t.done).length;
       const gTotalPts = group.tasks.reduce((s, t) => s + Number(t.points || 0), 0);
       const gEarnedPts = group.tasks.reduce((s, t) => s + (t.done ? Number(t.earned || 0) : 0), 0);
@@ -1567,10 +1632,10 @@ function renderTodayTab() {
           </div>
         </button>
         ${!isCollapsed ? `
-          <div class="divide-y divide-slate-800/70 border-t border-slate-800/70 ${m.isHoliday ? 'opacity-60' : ''}">
+          <div class="dst-slot-body divide-y divide-slate-800/70 border-t border-slate-800/70 ${m.isHoliday ? 'opacity-60' : ''}">
             ${group.tasks.map(t => `
               <div role="checkbox" aria-checked="${t.done}" tabindex="0" data-task-id="${esc(t.id)}" class="task-row flex items-start gap-3.5 px-4 py-3.5 ${m.isHoliday ? 'cursor-not-allowed' : 'cursor-pointer active:bg-slate-800/60'} select-none">
-                <div class="mt-0.5 h-6 w-6 rounded-lg border-2 flex items-center justify-center shrink-0 ${t.done ? 'bg-emerald-500 border-emerald-500 check-pop' : 'border-slate-600 bg-slate-950'}">
+                <div class="mt-0.5 h-6 w-6 rounded-lg border-2 flex items-center justify-center shrink-0 transition-all duration-200 ${t.done ? `bg-emerald-500 border-emerald-500${lastCheckedTaskId === t.id ? ' check-pop' : ''}` : 'border-slate-600 bg-slate-950'}">
                   ${t.done ? '<svg class="w-4 h-4 text-slate-950" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>' : ''}
                 </div>
                 <div class="flex-1 min-w-0">
@@ -2113,6 +2178,107 @@ function syncHeaderHeightVar() {
   }
 }
 
+function runTodaySpeedometerAnimation() {
+  const ring = document.getElementById('todayProgressRing');
+  const bar = document.getElementById('todayProgressBar');
+  const ringTxt = document.getElementById('todayRingPctText');
+  const scoreTxt = document.getElementById('todayScorePctText');
+  if (!ring || !bar) return;
+
+  if (progressAnimFrame) {
+    cancelAnimationFrame(progressAnimFrame);
+    progressAnimFrame = null;
+  }
+
+  const dateStr = ring.dataset.date || toLocalDateStr();
+  const isHoliday = ring.dataset.holiday === '1';
+  const target = Math.max(0, Math.min(100, Number(ring.dataset.targetScore) || 0));
+  const start = Math.max(0, Math.min(100, Number(ring.dataset.startScore) || 0));
+  const circ = Number(ring.dataset.circ) || (2 * Math.PI * 38);
+
+  if (isHoliday) {
+    lastRenderedProgress = { date: dateStr, score: 0, isHoliday: true, initialized: true };
+    return;
+  }
+
+  const diff = Math.abs(target - start);
+  if (diff < 0.05) {
+    ring.setAttribute('stroke-dashoffset', String(circ - (target / 100) * circ));
+    bar.style.width = `${target}%`;
+    if (ringTxt) ringTxt.textContent = `${Math.round(target)}%`;
+    if (scoreTxt) scoreTxt.textContent = `${target.toFixed(1)}%`;
+    lastRenderedProgress = { date: dateStr, score: target, isHoliday: false, initialized: true };
+    return;
+  }
+
+  const duration = Math.min(720, Math.max(360, 320 + diff * 4.5));
+  const t0 = performance.now();
+
+  function step(now) {
+    const p = Math.min(1, (now - t0) / duration);
+    const eased = 1 - Math.pow(1 - p, 3);
+    const current = start + (target - start) * eased;
+    ring.setAttribute('stroke-dashoffset', String(circ - (current / 100) * circ));
+    bar.style.width = `${current}%`;
+    if (ringTxt) ringTxt.textContent = `${Math.round(current)}%`;
+    if (scoreTxt) scoreTxt.textContent = `${current.toFixed(1)}%`;
+    lastRenderedProgress = { date: dateStr, score: current, isHoliday: false, initialized: true };
+    if (p < 1) {
+      progressAnimFrame = requestAnimationFrame(step);
+    } else {
+      lastRenderedProgress = { date: dateStr, score: target, isHoliday: false, initialized: true };
+      progressAnimFrame = null;
+    }
+  }
+
+  progressAnimFrame = requestAnimationFrame(step);
+}
+
+let activeScrollFrame = null;
+function smoothScrollToY(targetY, duration = 560) {
+  if (activeScrollFrame) {
+    cancelAnimationFrame(activeScrollFrame);
+    activeScrollFrame = null;
+  }
+  const startY = window.scrollY;
+  const maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+  const clampedTarget = Math.max(0, Math.min(maxY, targetY));
+  const delta = clampedTarget - startY;
+  if (Math.abs(delta) < 2) return;
+
+  const t0 = performance.now();
+  let cancelled = false;
+  const cancelOnInput = () => {
+    cancelled = true;
+    if (activeScrollFrame) {
+      cancelAnimationFrame(activeScrollFrame);
+      activeScrollFrame = null;
+    }
+    cleanup();
+  };
+  const cleanup = () => {
+    window.removeEventListener('wheel', cancelOnInput, { passive: true });
+    window.removeEventListener('touchstart', cancelOnInput, { passive: true });
+  };
+  window.addEventListener('wheel', cancelOnInput, { passive: true, once: true });
+  window.addEventListener('touchstart', cancelOnInput, { passive: true, once: true });
+
+  function step(now) {
+    if (cancelled) return;
+    const p = Math.min(1, (now - t0) / duration);
+    const eased = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+    window.scrollTo(0, startY + delta * eased);
+    if (p < 1) {
+      activeScrollFrame = requestAnimationFrame(step);
+    } else {
+      activeScrollFrame = null;
+      cleanup();
+    }
+  }
+
+  activeScrollFrame = requestAnimationFrame(step);
+}
+
 function scrollToActiveSlotIfAny() {
   if (currentTab !== 'today') return;
   syncHeaderHeightVar();
@@ -2124,7 +2290,7 @@ function scrollToActiveSlotIfAny() {
   const stickyH = stickyEl ? stickyEl.getBoundingClientRect().height : 0;
   const gapPx = 12;
   const targetTop = activeEl.getBoundingClientRect().top + window.scrollY - (headerH + stickyH) - gapPx;
-  window.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+  smoothScrollToY(targetTop, 560);
 }
 
 function triggerConfettiCelebration() {
@@ -2178,6 +2344,7 @@ function openSatisfactionModal(task) {
       if (!state.dailyProgress[today]) state.dailyProgress[today] = { isHoliday: false, ratings: {}, ratingTimestamps: {}, updatedAt: now };
       if (!state.dailyProgress[today].ratingTimestamps) state.dailyProgress[today].ratingTimestamps = {};
       state.dailyProgress[today].ratings[task.id] = val;
+      lastCheckedTaskId = task.id;
       state.dailyProgress[today].ratingTimestamps[task.id] = now;
       state.dailyProgress[today].updatedAt = now;
       state.tasks = state.tasks.map(t => t.id === task.id ? { ...t, updatedAt: now } : t);
@@ -2561,7 +2728,7 @@ function bindTabEvents() {
   });
 
   document.querySelectorAll('.filter-chip').forEach(b => b.addEventListener('click', () => { todayFilter = b.dataset.filter; render(); }));
-  document.querySelectorAll('.slot-toggle').forEach(b => b.addEventListener('click', () => { const sid = b.dataset.slotId; collapsedSlots[sid] = !collapsedSlots[sid]; saveCollapsedSlots(currentAuthUser?.uid, collapsedSlots); render(); }));
+  document.querySelectorAll('.slot-toggle').forEach(b => b.addEventListener('click', () => { const sid = b.dataset.slotId; collapsedSlots[sid] = !isSlotCollapsed(sid); saveCollapsedSlots(currentAuthUser?.uid, collapsedSlots); render(); }));
 
   document.querySelectorAll('.task-row').forEach(row => row.addEventListener('click', () => {
     const today = toLocalDateStr();
@@ -2590,7 +2757,7 @@ function bindTabEvents() {
   document.querySelectorAll('.jump-year').forEach(b => b.addEventListener('click', () => { calYear = Number(b.dataset.jumpYear); render(); }));
   document.querySelectorAll('.cal-day').forEach(b => b.addEventListener('click', () => {
     const ds = b.dataset.calDate;
-    if (ds === toLocalDateStr()) { currentTab = 'today'; render(); }
+    if (ds === toLocalDateStr()) { pendingTabAnimation = true; currentTab = 'today'; render(); setTimeout(scrollToActiveSlotIfAny, 80); }
     else if (state.history[ds]) openLockedSnapshotModal(ds);
   }));
 
@@ -2716,6 +2883,8 @@ async function handleSignOut() {
   currentProfile = null;
   isAdminUser = false;
   collapsedSlots = {};
+  collapsedSlotsDate = '';
+  lastRenderedProgress = { date: '', score: 0, isHoliday: false, initialized: false };
   forcedDeactivatedNotice = false;
   await signOut(auth).catch(() => {});
   showToast('Signed out');
@@ -2727,13 +2896,15 @@ document.getElementById('signOutBtn')?.addEventListener('click', openConfirmSign
 
 document.querySelectorAll('.nav-btn').forEach(btn => {
   btn.addEventListener('click', () => {
-    currentTab = btn.dataset.tab;
+    const nextTab = btn.dataset.tab;
+    if (nextTab !== currentTab) pendingTabAnimation = true;
+    currentTab = nextTab;
     if (currentTab !== 'admin') adminFeedbackView = false;
     render();
     if (currentTab === 'today') {
       setTimeout(scrollToActiveSlotIfAny, 80);
     } else {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      smoothScrollToY(0, 380);
     }
   });
 });
